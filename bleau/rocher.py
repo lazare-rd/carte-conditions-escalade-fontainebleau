@@ -152,3 +152,31 @@ def avancer_heure(etat, sw, lw, ta0, ta1, ea0, ea1, u, pluie, n_pas, p):
                     Ts, Td, W, M, sw[f, i], lw[f, i], ta0[i] + x * (ta1[i] - ta0[i]),
                     ea0[i] + x * (ea1[i] - ea0[i]), u[f, i], pluie[f, i], dt, p)
             etat[0, f, i], etat[1, f, i], etat[2, f, i], etat[3, f, i] = Ts, Td, W, M
+
+
+MOUILLE, CONDENSATION, INCERTAIN, VERGLAS = 1, 2, 4, 8
+
+
+@njit(parallel=True, cache=True)
+def noter(etat, ea_pa, p, s, seuil_incertain, smin, smax, drapeaux):
+    """Scores et motifs d'une heure. etat (départs, 4, faces, points), ea (points,).
+
+    smin, smax : score en 1/200 (uint8). Les motifs suivent le départ le plus pessimiste.
+    """
+    for i in prange(etat.shape[3]):
+        for f in range(etat.shape[2]):
+            bas, haut, d = 1.0, 0.0, 0
+            for k in range(etat.shape[0]):
+                Ts, W, M = etat[k, 0, f, i], etat[k, 2, f, i], etat[k, 3, f, i]
+                a, b, c, f_t, f_e = composantes(Ts, W, M, ea_pa[i], p, s)
+                v = a * b * c * np.sqrt(f_t * f_e)
+                bas, haut = min(bas, v), max(haut, v)
+                if a * b < 0.5:
+                    d |= MOUILLE
+                if c < 0.5:
+                    d |= CONDENSATION
+                if Ts < 0 and W > 0:
+                    d |= VERGLAS
+            if haut - bas > seuil_incertain:
+                d |= INCERTAIN
+            smin[f, i], smax[f, i], drapeaux[f, i] = round(bas * 200), round(haut * 200), d

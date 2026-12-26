@@ -12,15 +12,15 @@ from . import config
 from .meteo import archive
 
 
-def _verrou(cfg):
-    """Un seul téléchargement à la fois (deux crons qui se chevauchent)."""
+def _verrou(cfg, nom="telechargement"):
+    """Une seule instance à la fois (deux crons qui se chevauchent)."""
     d = cfg["chemins"]["donnees"]
     d.mkdir(parents=True, exist_ok=True)
-    f = open(d / ".verrou", "w")
+    f = open(d / f".verrou_{nom}", "w")
     try:
         fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        sys.exit("Un téléchargement est déjà en cours")
+        sys.exit(f"Déjà en cours : {nom}")
     return f
 
 
@@ -51,6 +51,10 @@ def main(argv=None):
     g.add_argument("--zone", choices=("pilote", "complete"), default="pilote")
     g.add_argument("--estimer", action="store_true", help="affiche seulement le volume à télécharger")
     g.add_argument("--confirmer", action="store_true", help="obligatoire pour la zone complète")
+    k = s.add_parser("calculer", help="cartes horaires du dernier run archivé")
+    k.add_argument("--zone", choices=("pilote", "complete"), default="pilote")
+    k.add_argument("--tout", action="store_true", help="ignore les états sauvegardés")
+    s.add_parser("vent", help="cartes du vent local, vents d'ouest et de nord-est")
     s.add_parser("sechage", help="durées de séchage selon le vent, et sensibilité aux paramètres")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
@@ -81,6 +85,15 @@ def main(argv=None):
                 print(terrain.construire(cfg, a.zone))
                 from .apercu import images
                 print(*images(cfg, a.zone), sep="\n")
+        elif a.cmd == "calculer":
+            from . import grille
+            with _verrou(cfg, "calcul"):
+                m = grille.calculer(cfg, a.zone, not a.tout)
+            print(f"Run {m['run']}Z : {len(m['heures'])} cartes horaires en {m['duree_s']} s "
+                  f"(reprise : {m['repris_de'] or 'non'})")
+        elif a.cmd == "vent":
+            from .apercu import carte_vent
+            print(carte_vent(cfg)[0])
         elif a.cmd == "sechage":
             from . import apercu
             f = cfg["chemins"]["donnees"] / "sechage.png"

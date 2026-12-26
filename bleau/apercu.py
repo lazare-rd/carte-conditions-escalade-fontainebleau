@@ -36,7 +36,8 @@ def _photo(cfg, e):
 
 def _planche(e, panneaux, chemin):
     etendue = (e[0] / 1000, e[2] / 1000, e[1] / 1000, e[3] / 1000)
-    fig, axes = plt.subplots(2, 2, figsize=(15, 13.4), layout="constrained")
+    lignes = len(panneaux) // 2
+    fig, axes = plt.subplots(lignes, 2, figsize=(15, 6.7 * lignes + 0.4), layout="constrained")
     for ax, (titre, img, opt) in zip(axes.flat, panneaux):
         unite, legende = opt.pop("unite", None), opt.pop("legende", None)
         im = ax.imshow(img, extent=etendue, interpolation="nearest", **opt)
@@ -87,6 +88,23 @@ def images(cfg, zone="pilote"):
         ("Couvert amont par vent de nord-est (100 m côté nord-est)", c["couvert_amont"][1], dict(bandes)),
     ], dossier / "controle_2_horizon_vent.png")
     return [a, b]
+
+
+def carte_vent(cfg, zone="pilote", force=5.0):
+    """Vent au niveau du bloc (dessus) pour un vent d'ouest et un vent de nord-est uniformes."""
+    from . import forcages as fo
+    c, dossier = t.charger(cfg, zone), cfg["chemins"]["donnees"] / "terrain" / zone
+    forme, n = c["altitude"].shape, c["altitude"].size
+    lieu = {k: c[k].reshape(-1, n) if c[k].ndim == 3 else c[k].ravel() for k in t.COUCHES}
+    panneaux, r = [], {}
+    for nom, az in (("ouest", 270), ("nord-est", 45)):
+        a = np.radians(az)
+        v = fo.vent(np.full(n, -force * np.sin(a)), np.full(n, -force * np.cos(a)), lieu, cfg)
+        r[nom] = v["u_loc"][0].reshape(forme)
+        panneaux.append((f"Vent de {nom}" if nom != "ouest" else "Vent d'ouest", r[nom], {
+            "cmap": BLEU, "vmin": 0, "vmax": 0.4 * force,           # au-delà : plaine, sans intérêt ici
+            "unite": f"m/s au niveau du bloc, pour {force:g} m/s à 10 m (saturé à {0.4 * force:g})"}))
+    return _planche(tuple(int(x) for x in c["emprise"]), panneaux, dossier / "carte_vent.png"), r
 
 
 # --- Séchage ------------------------------------------------------------------

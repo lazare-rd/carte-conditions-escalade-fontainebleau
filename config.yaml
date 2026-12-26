@@ -121,3 +121,9 @@ score:
   vapeur_plage: 2.0      # kPa
   seuil_sec: 0.9         # « sec » : les trois composantes au-dessus de ce seuil
   seuil_incertain: 0.1   # écart entre départ sec et départ saturé
+
+grille:
+  bloc_points: 40000     # points calculés ensemble ; borne la mémoire
+  heures_passees: 24     # heures conservées avant le run, pour l'affichage
+  etats_gardes: 4        # jours d'états sauvegardés pour la reprise
+  resultats_gardes: 2    # nombre de runs dont on garde les cartes

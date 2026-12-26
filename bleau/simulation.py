@@ -50,9 +50,12 @@ def forcer(k, met, heures, lieu, lat, lon, reservoir, cfg):
 
 
 def score_v0(t, ea_kpa, vent10, pluie, p, W=0.1):
-    """Référence sans terrain. Séries horaires (heures, points) ; heure 0 = état initial."""
-    s = np.full(t.shape, np.nan)
-    W = np.full(t.shape[1:], float(W))
+    """Référence sans terrain. Séries (heures, points) ; W est le film à l'heure 0.
+
+    Retourne (score, film), de même forme.
+    """
+    s, films = np.empty(t.shape), np.empty(t.shape)
+    W = np.broadcast_to(np.asarray(W, float), t.shape[1:])
     for k in range(len(t)):
         if k:
             E = 2.6 * (1 + 0.54 * 0.748 * vent10[k]) * (es_kpa(t[k]) - ea_kpa[k]) / 24
@@ -61,7 +64,8 @@ def score_v0(t, ea_kpa, vent10, pluie, p, W=0.1):
                                  (p.t_chaud_nul - t[k]) / (p.t_chaud_nul - p.t_chaud_plein)), 0, 1)
         f_e = np.clip(((es_kpa(p.vapeur_t_peau) - ea_kpa[k]) - p.vapeur_seuil) / p.vapeur_plage, 0, 1)
         s[k] = np.clip(1 - W / 0.05, 0, 1) * np.sqrt(f_t * f_e)
-    return s
+        films[k] = W
+    return s, films
 
 
 def _temps_restant(sec, dt_h):
@@ -146,5 +150,5 @@ def simuler_point(cfg, serie: xr.Dataset, couches, lat, lon, n_pas=None, **chang
     for n, v in met.items():
         ds[f"air_{n}"] = ("heure", v[:, 0])
     v10 = np.hypot(met["u10"], met["v10"])
-    ds["score_v0"] = ("heure", score_v0(met["t"], met["ea"], v10, met["pluie"], s)[:, 0])
+    ds["score_v0"] = ("heure", score_v0(met["t"], met["ea"], v10, met["pluie"], s)[0][:, 0])
     return ds

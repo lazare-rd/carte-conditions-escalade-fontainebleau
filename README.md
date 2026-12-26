@@ -4,8 +4,8 @@ Application locale : pour chaque heure, une carte des conditions (rocher sec et 
 en forêt de Fontainebleau. La valeur d'un pixel signifie « conditions sur un bloc qui se
 trouverait ici ».
 
-**État : étapes a (météo), b (terrain, zone pilote) et c (modèle du rocher sur un point).** La
-grille, l'API et l'interface ne sont pas encore faites.
+**État : étapes a (météo), b (terrain, zone pilote), c (modèle du rocher) et d (grille pilote).**
+L'API et l'interface ne sont pas encore faites.
 
 ## Installation
 
@@ -24,12 +24,14 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 | `python -m bleau.cli resume` | variables, unités, min/max du dernier run et de l'historique |
 | `python -m bleau.cli terrain` | couches de la zone pilote (environ 160 Mo, moins d'une minute) et images de contrôle |
 | `python -m bleau.cli terrain --zone complete --estimer` | volume à télécharger pour toute la zone |
+| `python -m bleau.cli calculer` | cartes horaires du dernier run archivé (à lancer après `telecharger`) |
+| `python -m bleau.cli vent` | cartes du vent local, vents d'ouest et de nord-est |
 | `python -m bleau.cli sechage` | durées de séchage selon le vent, sensibilité à D, Wmax et Mmax |
 | `python -m pytest` | tests, sans réseau |
 
 Toutes sont idempotentes. Exemple de cron (AROME : un run toutes les 3 h) :
 
-    20 */3 * * *  cd /chemin/bleau && .venv/bin/python -m bleau.cli telecharger >> donnees/cron.log 2>&1
+    20 */3 * * *  cd /chemin/bleau && .venv/bin/python -m bleau.cli telecharger >> donnees/cron.log 2>&1 && .venv/bin/python -m bleau.cli calculer >> donnees/cron.log 2>&1
 
 ## Sources météo
 
@@ -78,6 +80,14 @@ Choix faits là où la spec laissait une liberté :
 - **Vent selon la face :** linéaire entre 1,0 (au vent), 0,8 (de côté) et 0,5 (sous le vent).
 - **Dans l'heure :** température et vapeur de l'air linéaires, flux, vent et pluie constants.
 
+## Calcul sur la grille
+
+`bleau/grille.py` simule tous les pixels, par blocs de 40 000 points, depuis le début de l'historique.
+Il garde l'état du rocher à minuit des derniers jours et repart du plus récent qui précède
+l'affichage, à condition que ni les paramètres, ni le terrain, ni la météo passée n'aient changé.
+Mesuré sur la zone pilote (40 000 pixels, 5 faces, 2 départs, 4 cœurs) : 21 s pour 381 h, 6,5 s avec
+reprise, 640 Mo de mémoire, 61 Mo par run.
+
 ## Conventions
 
 - UTC en interne ; Europe/Paris réservé à l'affichage.
@@ -94,6 +104,7 @@ Choix faits là où la spec laissait une liberté :
 
 - Hors périmètre : comptes utilisateur, déploiement, dévers, forme réelle des blocs, microclimat
   forestier de température et d'humidité.
+- Le relief ne fait que freiner le vent : l'accélération sur les crêtes et platières n'est pas modélisée.
 - Le couvert compte tout ce qui dépasse 3 m, bâtiments compris (Barbizon).
 - La BD Forêt V2 est plus ancienne que le LiDAR : des pixels classés « ouvert » portent des arbres.
 - Les précipitations AROME comprennent la neige : elle est traitée comme de l'eau liquide.
