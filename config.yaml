@@ -1,0 +1,35 @@
+# Configuration de l'application. Les paramètres physiques (rocher, vent, couvert,
+# score) seront ajoutés ici aux étapes b à d, dans ce même fichier.
+
+zone:                    # degrés WGS84
+  lat_min: 48.25
+  lat_max: 48.50
+  lon_min: 2.40
+  lon_max: 2.85
+
+chemins:
+  donnees: donnees       # relatif à ce fichier
+
+meteo:
+  marge_deg: 0.05        # mailles AROME conservées autour de la zone (bilinéaire au bord)
+  echeance_max: 51       # dernière échéance publiée (h)
+  pas_runs_h: 3          # AROME : un run toutes les 3 h
+  runs_a_tester: 8       # nombre de runs récents recherchés à chaque lancement
+  # Paquets : SP1 = T2m, HR2m, vent 10 m, tp, ssrd ; SP3 = strd ; SP2 = altitude (échéance 0)
+  url_base: https://meteofrance-pnt.s3.rbx.io.cloud.ovh.net/pnt
+  url_fichier: "{run}:00:00Z/arome/0025/{paquet}/arome__0025__{paquet}__{groupe}__{run}:00:00Z.grib2"
+  groupes: [00H06H, 07H12H, 13H18H, 19H24H, 25H30H, 31H36H, 37H42H, 43H48H, 49H51H]
+  import_taille_max_mo: 500
+  # Écart négatif toléré lors du décumul (bruit d'arrondi du codage GRIB)
+  bruit_cumul_mm: 0.05
+  bruit_cumul_j_m2: 5000
+  gradient_t: -0.0065    # °C/m, correction d'altitude
+
+amorcage:
+  jours: 14
+  # Copie publique des runs AROME par Open-Meteo (CC BY 4.0), conservée environ 3 mois
+  bucket: openmeteo
+  modele: meteofrance_arome_france0025
+  grille_lat0: 37.5      # premier point (sud-ouest) et pas de la grille AROME
+  grille_lon0: -12.0
+  grille_pas: 0.025

@@ -1,0 +1,88 @@
+"""Commandes : python -m bleau.cli <commande>"""
+from __future__ import annotations
+
+import argparse
+import fcntl
+import logging
+import sys
+
+import numpy as np
+
+from . import config
+from .meteo import archive
+
+
+def _verrou(cfg):
+    """Un seul téléchargement à la fois (deux crons qui se chevauchent)."""
+    d = cfg["chemins"]["donnees"]
+    d.mkdir(parents=True, exist_ok=True)
+    f = open(d / ".verrou", "w")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit("Un téléchargement est déjà en cours")
+    return f
+
+
+def _tableau(ds, titre):
+    print(titre)
+    print(f"  {'variable':<8}{'unité':<8}{'min':>9}{'moyenne':>10}{'max':>9}   valeurs absentes")
+    for n, u in archive.UNITES.items():
+        v = ds[n].values
+        print(f"  {n:<8}{u:<8}{np.nanmin(v):>9.2f}{np.nanmean(v):>10.2f}{np.nanmax(v):>9.2f}"
+              f"   {int(np.isnan(v).sum())}/{v.size}")
+    vent = np.hypot(ds.u10, ds.v10)
+    print(f"  {'vent':<8}{'m/s':<8}{float(vent.min()):>9.2f}{float(vent.mean()):>10.2f}{float(vent.max()):>9.2f}")
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="bleau")
+    p.add_argument("--config")
+    s = p.add_subparsers(dest="cmd", required=True)
+    t = s.add_parser("telecharger", help="archive les derniers runs AROME de Météo-France (cron)")
+    t.add_argument("--jours", type=int, help="remonte plus loin (amorçage, environ 110 Mo par run)")
+    a = s.add_parser("amorcer", help="récupère l'historique depuis l'archive publique Open-Meteo")
+    a.add_argument("--jours", type=int)
+    i = s.add_parser("importer", help="importe un GRIB1/GRIB2")
+    i.add_argument("fichier")
+    r = s.add_parser("resume", help="variables, unités, min/max d'un run ou de l'historique")
+    r.add_argument("--run", help="fichier .nc ; par défaut le dernier run archivé")
+    a = p.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    cfg = config.charger(a.config)
+    try:
+        if a.cmd == "telecharger":
+            from .meteo.telechargement import telecharger_recents
+            with _verrou(cfg):
+                faits = telecharger_recents(cfg, jours=a.jours)
+            print(f"{len(faits)} run(s) récents dans l'archive")
+            return 0 if faits else 1
+        if a.cmd == "amorcer":
+            from .meteo.openmeteo import amorcer
+            with _verrou(cfg):
+                print(amorcer(cfg, a.jours))
+        elif a.cmd == "importer":
+            from .meteo.grib import importer
+            runs = archive.lister(cfg)
+            ds = importer(a.fichier, cfg, archive.lire(runs[-1]).alt if runs else None)
+            print(archive.ecrire(ds, archive.chemin_run(cfg, ds.attrs["run"], "import")))
+        elif a.cmd == "resume":
+            runs = archive.lister(cfg)
+            if not a.run and not runs:
+                raise ValueError("Aucun run archivé")
+            ds = archive.lire(a.run or runs[-1])
+            _tableau(ds, f"Run {ds.attrs['run']}Z — source {ds.attrs['source']}, "
+                         f"infrarouge : {ds.attrs['strd_origine']}, {len(ds.heure)} échéances")
+            h = archive.serie(cfg)
+            _tableau(h, f"\nHistorique {h.heure.values[0]!s:.16} → {h.heure.values[-1]!s:.16} UTC "
+                        f"({len(h.heure)} h, {len(runs)} runs)")
+            m = h.attrs["heures_manquantes"]
+            print(f"  heures incomplètes : {len(m)} {m[:12]}")
+    except (ValueError, OSError) as e:
+        print(f"Erreur : {e}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
