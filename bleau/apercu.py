@@ -87,3 +87,51 @@ def images(cfg, zone="pilote"):
         ("Couvert amont par vent de nord-est (100 m côté nord-est)", c["couvert_amont"][1], dict(bandes)),
     ], dossier / "controle_2_horizon_vent.png")
     return [a, b]
+
+
+# --- Séchage ------------------------------------------------------------------
+
+VENTS = (0.2, 0.5, 1.0, 2.0, 3.5, 5.0, 8.0)
+EXPOSITIONS = {"soleil (450 W/m²)": 450.0, "ombre (30 W/m²)": 30.0}
+SENSIBILITE = {"D": (3e-6, 1e-5, 3e-5), "Wmax": (0.05, 0.1, 0.2), "Mmax": (0.5, 1.0, 2.0)}
+UNITE = {"D": "m²/s", "Wmax": "mm", "Mmax": "mm"}
+
+
+def sechage(cfg, t=5.0, hr=75.0):
+    """{(paramètre, valeur, exposition): durées en h pour VENTS}, pas de 1 min."""
+    from . import rocher
+    s, r = rocher.parametres_score(cfg), {}
+    for nom, valeurs in SENSIBILITE.items():
+        for v in valeurs:
+            p = rocher.parametres(cfg, **{nom: v})
+            for e, sw in EXPOSITIONS.items():
+                r[nom, v, e] = [rocher.duree_sechage(t, hr, sw, u, 60.0, p, s, cfg["score"]["seuil_sec"])
+                                for u in VENTS]
+    return r
+
+
+def figure_sechage(cfg, chemin):
+    r = sechage(cfg)
+    teintes = ("#f47230", "#257de0", "#00b894")
+    fig, axes = plt.subplots(2, 3, figsize=(15, 9), layout="constrained", sharex=True, sharey="row")
+    for lig, e in zip(axes, EXPOSITIONS):
+        for ax, (nom, valeurs) in zip(lig, SENSIBILITE.items()):
+            if "soleil" in e:
+                ax.axhspan(1, 2, color="#ececec", zorder=0)
+                ax.text(0.2, 1.06, "terrain : 1 à 2 h", ha="left", va="bottom", fontsize=9, color=GRIS)
+            for v, c in zip(valeurs, teintes):
+                ref = v == cfg["rocher"][nom]
+                ax.plot(VENTS, r[nom, v, e], "-o", color=c, lw=2, ms=6, mec="white", mew=1,
+                        label=f"{v:g} {UNITE[nom]}" + (" (retenu)" if ref else ""))
+            ax.set_title(f"{nom}, {e}", loc="left", fontsize=12, color=ENCRE)
+            ax.grid(axis="y", color="#e4e4e4", lw=0.8)
+            ax.tick_params(colors=GRIS, labelsize=9)
+            for k, sp in ax.spines.items():
+                sp.set_visible(k == "bottom")
+            ax.legend(frameon=False, fontsize=10)
+        lig[0].set_ylim(0, 1.05 * max(max(d) for (_, _, x), d in r.items() if x == e))
+        lig[0].set_ylabel("durée de séchage (h)", color=GRIS)
+    fig.supxlabel("vent au niveau de la face (m/s). Air à 5 °C et 75 %, rocher saturé au départ", color=GRIS)
+    fig.savefig(chemin, dpi=130)
+    plt.close(fig)
+    return r

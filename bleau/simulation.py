@@ -1,0 +1,150 @@
+"""Enchaînement horaire forçages -> rocher -> score, pour un point ou une grille."""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import xarray as xr
+from pyproj import Transformer
+
+from . import forcages as fo
+from . import rocher, terrain
+from .meteo.interpolation import Bilineaire, forcages as interpoler
+from .physique import es_kpa
+
+DEPARTS = ("sec", "sature")
+
+
+def lieu_au_point(couches, x, y) -> dict:
+    """Couches de terrain du pixel qui contient (x, y) en Lambert-93, forme (…, 1)."""
+    x0, y0, x1, y1 = couches["emprise"]
+    if not (x0 <= x < x1 and y0 < y <= y1):
+        raise ValueError("Point hors de la zone calculée")
+    res = couches["transform"].a
+    i, j = int((y1 - y) // res), int((x - x0) // res)
+    return {n: couches[n][..., i, j][..., None].astype("float64") if n != "type"
+            else np.array([couches[n][i, j]]) for n in terrain.COUCHES}
+
+
+def etat_initial(depart, t_air, p, faces=5):
+    """(4, faces, points) : roche à la température de l'air, sèche ou saturée."""
+    e = np.zeros((4, faces, len(t_air)))
+    e[0], e[1] = t_air, t_air
+    if depart == "sature":
+        e[2], e[3] = p.Wmax, p.Mmax
+    return e
+
+
+def forcer(k, met, heures, lieu, lat, lon, reservoir, cfg):
+    """Forçages de l'heure qui se termine à heures[k]."""
+    m = lambda n: (met[n][k - 1] + met[n][k]) / 2            # moyenne des deux bornes
+    h = heures[k]
+    haut, azi = fo.soleil(h, lat, lon)
+    ssrd, strd, t = met["ssrd"][k], met["strd"][k], m("t")
+    r = fo.rayonnement(ssrd, haut, azi, h, lieu, cfg)
+    v = fo.vent(m("u10"), m("v10"), lieu, cfg)
+    evap = fo.penman(t, m("ea"), v["vitesse"], ssrd, strd)
+    sol, reservoir = fo.sous_couvert(met["pluie"][k], reservoir, evap, lieu, h, cfg)
+    return {**v, **{n: r[n] for n in ("sw", "direct_normal", "tau_direct", "tau_diffus", "soleil_visible")},
+            "lw": fo.infrarouge(strd, t, lieu), "pluie_sol": sol, "pluie": fo.pluie_faces(sol, v, cfg),
+            "hauteur": haut, "azimut": azi}, reservoir
+
+
+def score_v0(t, ea_kpa, vent10, pluie, p, W=0.1):
+    """Référence sans terrain. Séries horaires (heures, points) ; heure 0 = état initial."""
+    s = np.full(t.shape, np.nan)
+    W = np.full(t.shape[1:], float(W))
+    for k in range(len(t)):
+        if k:
+            E = 2.6 * (1 + 0.54 * 0.748 * vent10[k]) * (es_kpa(t[k]) - ea_kpa[k]) / 24
+            W = np.clip(W + pluie[k] - E, 0, 0.1)
+        f_t = np.clip(np.minimum((t[k] - p.t_froid_nul) / (p.t_froid_plein - p.t_froid_nul),
+                                 (p.t_chaud_nul - t[k]) / (p.t_chaud_nul - p.t_chaud_plein)), 0, 1)
+        f_e = np.clip(((es_kpa(p.vapeur_t_peau) - ea_kpa[k]) - p.vapeur_seuil) / p.vapeur_plage, 0, 1)
+        s[k] = np.clip(1 - W / 0.05, 0, 1) * np.sqrt(f_t * f_e)
+    return s
+
+
+def _temps_restant(sec, dt_h):
+    """Durée (h) jusqu'au premier instant sec, NaN si ce n'est jamais le cas. sec (temps, faces)."""
+    r, attente = np.full(sec.shape, np.nan), np.full(sec.shape[1], np.nan)
+    for k in range(len(sec) - 1, -1, -1):
+        attente = np.where(sec[k], 0.0, attente + dt_h)
+        r[k] = attente
+    return r
+
+
+def simuler_point(cfg, serie: xr.Dataset, couches, lat, lon, n_pas=None, **change) -> xr.Dataset:
+    """Simulation complète d'un point, deux départs, sorties horaires par face.
+
+    La série doit être continue ; sa première heure sert d'état initial.
+    """
+    x, y = Transformer.from_crs(4326, cfg["terrain"]["crs"], always_xy=True).transform(lon, lat)
+    lieu = lieu_au_point(couches, x, y)
+    bil = Bilineaire(serie.lat.values, serie.lon.values, np.array([lat]), np.array([lon]))
+    met = {n: v.astype("float64") for n, v in interpoler(
+        serie, bil, lieu["altitude"], cfg["meteo"]["gradient_t"]).items()}
+    heures = pd.DatetimeIndex(serie.heure.values)
+    for n, v in met.items():
+        debut = 1 if n in ("pluie", "ssrd", "strd") else 0
+        if np.isnan(v[debut:]).any():
+            raise ValueError(f"Série météo incomplète ({n}) : {serie.attrs.get('heures_manquantes')}")
+    p, s = rocher.parametres(cfg, **change), rocher.parametres_score(cfg)
+    n_pas = n_pas or round(3600 / cfg["rocher"]["pas_s"])
+    seuil, nh = cfg["score"]["seuil_sec"], len(heures)
+    etats = np.empty((2, nh, 4, 5))
+    comp = np.empty((2, nh, 5, 5))
+    sec = np.empty((2, (nh - 1) * n_pas + 1, 5), bool)
+    par_heure = []
+
+    def lire(d, e, j, ea_pa):
+        c = np.array([rocher.composantes(e[0, f, 0], e[2, f, 0], e[3, f, 0], ea_pa, p, s) for f in range(5)])
+        sec[d, j] = c[:, :3].min(1) > seuil
+        return c
+
+    courant = [etat_initial(d, met["t"][0], p) for d in DEPARTS]
+    for d in range(2):
+        etats[d, 0], comp[d, 0] = courant[d][:, :, 0], lire(d, courant[d], 0, met["ea"][0, 0] * 1000)
+    reservoir = np.zeros(1)
+    for k in range(1, nh):
+        f, reservoir = forcer(k, met, heures, lieu, lat, lon, reservoir, cfg)
+        par_heure.append(f)
+        # Un pas à la fois, pour dater le séchage à la résolution du modèle.
+        for j in range(n_pas):
+            b = [{n: met[n][k - 1] + (j + a) / n_pas * (met[n][k] - met[n][k - 1]) for n in ("t", "ea")}
+                 for a in (0, 1)]
+            for d in range(2):
+                e = courant[d]
+                for i in range(5):
+                    e[:, i, 0] = rocher.pas(
+                        *e[:, i, 0], f["sw"][i, 0], f["lw"][i, 0], (b[0]["t"][0] + b[1]["t"][0]) / 2,
+                        (b[0]["ea"][0] + b[1]["ea"][0]) * 500, f["u_loc"][i, 0], f["pluie"][i, 0],
+                        3600 / n_pas, p)[:4]
+                c = lire(d, e, (k - 1) * n_pas + j + 1, b[1]["ea"][0] * 1000)
+        for d in range(2):
+            etats[d, k] = courant[d][:, :, 0]
+            comp[d, k] = lire(d, courant[d], k * n_pas, met["ea"][k, 0] * 1000)
+
+    ds = xr.Dataset(coords={"depart": list(DEPARTS), "heure": heures, "face": list(fo.FACES)})
+    dims = ("depart", "heure", "face")
+    for i, n in enumerate(("Ts", "Td", "W", "M")):
+        ds[n] = (dims, etats[:, :, i])
+    for i, n in enumerate(("sec_film", "sec_interne", "sec_cond", "f_T", "f_e")):
+        ds[n] = (dims, comp[..., i])
+    ds["score"] = ds.sec_film * ds.sec_interne * ds.sec_cond * np.sqrt(ds.f_T * ds.f_e)
+    ds["score_min"], ds["score_max"] = ds.score.min("depart"), ds.score.max("depart")
+    ds["incertain"] = ds.score_max - ds.score_min > cfg["score"]["seuil_incertain"]
+    ds["verglas"] = (ds.Ts < 0) & (ds.W > 0)
+    # Départ le plus pessimiste ; NaN = pas sec avant la fin de la prévision.
+    reste = np.stack([_temps_restant(sec[d], 1 / n_pas)[::n_pas] for d in range(2)])
+    ds["temps_sechage"] = (dims[1:], np.where(np.isnan(reste).any(0), np.nan, np.nan_to_num(reste).max(0)))
+    vide = lambda a: np.concatenate([np.full((1, *a.shape[1:]), np.nan), a])
+    for n in ("sw", "lw", "u_loc", "pluie", "f_face"):
+        ds[f"{n}_face"] = (dims[1:], vide(np.stack([f[n][:, 0] for f in par_heure])))
+    for n in ("u_site", "vitesse", "origine", "f_local", "f_amont", "f_relief", "pluie_sol", "direct_normal",
+              "tau_direct", "tau_diffus", "soleil_visible"):
+        ds[n] = ("heure", vide(np.array([float(f[n][0]) for f in par_heure])))
+    for n, v in met.items():
+        ds[f"air_{n}"] = ("heure", v[:, 0])
+    v10 = np.hypot(met["u10"], met["v10"])
+    ds["score_v0"] = ("heure", score_v0(met["t"], met["ea"], v10, met["pluie"], s)[:, 0])
+    return ds

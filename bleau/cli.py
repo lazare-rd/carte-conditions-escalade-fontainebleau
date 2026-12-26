@@ -51,6 +51,7 @@ def main(argv=None):
     g.add_argument("--zone", choices=("pilote", "complete"), default="pilote")
     g.add_argument("--estimer", action="store_true", help="affiche seulement le volume à télécharger")
     g.add_argument("--confirmer", action="store_true", help="obligatoire pour la zone complète")
+    s.add_parser("sechage", help="durées de séchage selon le vent, et sensibilité aux paramètres")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     cfg = config.charger(a.config)
@@ -80,6 +81,15 @@ def main(argv=None):
                 print(terrain.construire(cfg, a.zone))
                 from .apercu import images
                 print(*images(cfg, a.zone), sep="\n")
+        elif a.cmd == "sechage":
+            from . import apercu
+            f = cfg["chemins"]["donnees"] / "sechage.png"
+            r = apercu.figure_sechage(cfg, f)
+            print("Durée de séchage (h), air à 5 °C et 75 %. Vent sur la face (m/s) :")
+            print(" " * 32 + "".join(f"{u:>7g}" for u in apercu.VENTS))
+            for (nom, v, e), d in r.items():
+                print(f"{nom:<5}{v:<9g}{e:<18}" + "".join(f"{x:>7.1f}" for x in d))
+            print(f)
         elif a.cmd == "resume":
             runs = archive.lister(cfg)
             if not a.run and not runs:

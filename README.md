@@ -4,8 +4,8 @@ Application locale : pour chaque heure, une carte des conditions (rocher sec et 
 en forêt de Fontainebleau. La valeur d'un pixel signifie « conditions sur un bloc qui se
 trouverait ici ».
 
-**État : étapes a (météo) et b (terrain, zone pilote).** Le modèle du rocher, l'API et l'interface
-ne sont pas encore faits.
+**État : étapes a (météo), b (terrain, zone pilote) et c (modèle du rocher sur un point).** La
+grille, l'API et l'interface ne sont pas encore faites.
 
 ## Installation
 
@@ -24,6 +24,7 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 | `python -m bleau.cli resume` | variables, unités, min/max du dernier run et de l'historique |
 | `python -m bleau.cli terrain` | couches de la zone pilote (environ 160 Mo, moins d'une minute) et images de contrôle |
 | `python -m bleau.cli terrain --zone complete --estimer` | volume à télécharger pour toute la zone |
+| `python -m bleau.cli sechage` | durées de séchage selon le vent, sensibilité à D, Wmax et Mmax |
 | `python -m pytest` | tests, sans réseau |
 
 Toutes sont idempotentes. Exemple de cron (AROME : un run toutes les 3 h) :
@@ -60,6 +61,23 @@ en WFS. Sur 500 × 500 m, la fraction couverte à 1 m s'écarte d'au plus 0,03 d
 
 Le calcul reprend à la tuile près après une coupure et ne conserve pas les sources.
 
+## Modèle
+
+Les équations sont commentées dans le code, et tous les paramètres sont dans `config.yaml`.
+
+- `bleau/forcages.py` : soleil (Erbs, horizon, couvert), infrarouge, vent par face, pluie.
+- `bleau/rocher.py` : bilan d'eau et d'énergie d'une face, pas de 10 min, semi-implicite.
+- `bleau/simulation.py` : enchaînement horaire, départs sec et saturé, score V0.
+
+Choix faits là où la spec laissait une liberté :
+
+- **PAI des pixels « ouverts » :** celui du type mixte, car certains portent des arbres.
+- **Soleil très bas :** tout le rayonnement est traité en diffus au-delà de 87° de zénith.
+- **Réflexion du sol :** facteur de vue 0,5 pour les faces verticales.
+- **Interception :** Penman avec albédo 0,2 et le terme de vent du score V0.
+- **Vent selon la face :** linéaire entre 1,0 (au vent), 0,8 (de côté) et 0,5 (sous le vent).
+- **Dans l'heure :** température et vapeur de l'air linéaires, flux, vent et pluie constants.
+
 ## Conventions
 
 - UTC en interne ; Europe/Paris réservé à l'affichage.
@@ -79,5 +97,6 @@ Le calcul reprend à la tuile près après une coupure et ne conserve pas les so
 - Le couvert compte tout ce qui dépasse 3 m, bâtiments compris (Barbizon).
 - La BD Forêt V2 est plus ancienne que le LiDAR : des pixels classés « ouvert » portent des arbres.
 - Les précipitations AROME comprennent la neige : elle est traitée comme de l'eau liquide.
-- `Wmax` et `D` seront ajustés sur la seule contrainte « 1 à 2 h au soleil et au vent » ; les
-  coefficients de vent sont des estimations non testées.
+- `Wmax` et `D` sont ajustés sur la seule contrainte « 1 à 2 h au soleil et au vent » ; les
+  coefficients de vent sont des estimations non testées. Avec elles, 2 h de séchage au soleil (5 °C, 75 %) demandent 2,5 m/s sur la
+  face, soit par vent d'ouest environ 35 km/h de vent AROME à Apremont et plus de 70 km/h à Isatis.

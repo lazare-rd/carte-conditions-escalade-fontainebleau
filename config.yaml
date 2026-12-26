@@ -57,3 +57,67 @@ terrain:
   seuil_arbre: 3.0       # m, hauteur MNH au-delà de laquelle un pixel est couvert
   rayon_local: 20        # m
   rayon_amont: 100       # m
+
+# --- Paramètres physiques -----------------------------------------------------
+# Wmax et D sont ajustés sur la seule contrainte de terrain « 1 à 2 h au soleil et
+# au vent ». Les coefficients de vent et de couvert sont des estimations non testées.
+
+soleil:
+  albedo_sol: 0.2
+  zenith_max: 87         # au-delà, tout le rayonnement est traité en diffus (degrés)
+  extinction: 0.5        # coefficient k de Beer-Lambert dans le couvert
+  sin_diffus: 0.5        # sin(hauteur) équivalent pour le diffus
+  pai_resineux: 2.5
+  pai_feuillu_ete: 4.5
+  pai_feuillu_hiver: 0.7 # transitions linéaires en avril et en novembre
+  # mixte : moyenne ; ouvert : comme mixte (des arbres y poussent parfois, cf. README)
+
+vent:
+  reduction: 0.7         # 10 m en terrain dégagé -> hauteur d'un bloc
+  k_local: 1.2           # exp(-k * couvert_local)
+  k_amont: 0.8           # exp(-k * couvert_amont)
+  relief_angle: 20       # degrés d'horizon amont qui annuleraient le vent
+  relief_min: 0.4
+  u_min: 0.2             # m/s, plancher au niveau de la face
+  face_au_vent: 1.0
+  face_cote: 0.8
+  face_sous_vent: 0.5
+  face_dessus: 1.0
+
+pluie:
+  interception: 1.0            # mm par unité de couvert
+  interception_sans_feuilles: 0.5
+  battante: 0.222              # pluie battante = battante * u * P^exposant * cos(angle)
+  battante_exposant: 0.88
+  ruissellement: 0.2           # part de la pluie du dessus reçue par une verticale
+
+rocher:
+  Wmax: 0.1              # mm, film d'eau maximal
+  Mmax: 1.0              # mm, eau interne maximale
+  k_inf: 0.1             # mm/h, infiltration
+  D: 1.0e-5              # m2/s, diffusion de la vapeur dans la couche sèche
+  profondeur: 0.020      # m, profondeur du front sec quand M = 0
+  albedo: 0.25
+  eps: 0.95
+  C1: 1.0e5              # J/m2/K, surface
+  C2: 6.0e5              # J/m2/K, profondeur
+  K: 14.0                # W/m2/K, échange surface-profondeur
+  L: 2.5e6               # J/kg
+  h0: 2.8                # W/m2/K, h = h0 + h1 * u_loc
+  h1: 3.0
+  rho_cp: 1230           # J/m3/K, g = h / rho_cp
+  pas_s: 600             # s, pas de temps
+
+score:
+  film_mm: 0.05          # W au-delà duquel la face est mouillée
+  front_m: 0.002         # profondeur de front sec suffisante
+  marge_rosee: 0.5       # degrés au-dessus du point de rosée
+  t_froid_nul: -10       # trapèze sur la température de surface
+  t_froid_plein: 0
+  t_chaud_plein: 10
+  t_chaud_nul: 28
+  vapeur_t_peau: 30      # °C
+  vapeur_seuil: 1.5      # kPa
+  vapeur_plage: 2.0      # kPa
+  seuil_sec: 0.9         # « sec » : les trois composantes au-dessus de ce seuil
+  seuil_incertain: 0.1   # écart entre départ sec et départ saturé
