@@ -22,7 +22,7 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 | `python -m bleau.cli telecharger --jours 14` | amorçage depuis les GRIB d'origine (environ 110 Mo par run, 12 Go au total) |
 | `python -m bleau.cli importer fichier.grib2` | import manuel d'un run GRIB1/GRIB2 |
 | `python -m bleau.cli resume` | variables, unités, min/max du dernier run et de l'historique |
-| `python -m bleau.cli terrain` | couches de la zone pilote (environ 260 Mo, moins d'une minute) et images de contrôle |
+| `python -m bleau.cli terrain` | couches de la zone pilote (environ 160 Mo, moins d'une minute) et images de contrôle |
 | `python -m bleau.cli terrain --zone complete --estimer` | volume à télécharger pour toute la zone |
 | `python -m pytest` | tests, sans réseau |
 
