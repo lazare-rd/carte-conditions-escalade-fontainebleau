@@ -1,127 +1,229 @@
 # Conditions d'escalade à Fontainebleau
 
-Application locale : pour chaque heure, une carte des conditions (rocher sec et froid, ou non)
-en forêt de Fontainebleau. La valeur d'un pixel signifie « conditions sur un bloc qui se
-trouverait ici ».
+Une application locale qui affiche, heure par heure, où le rocher est sec et froid en forêt de
+Fontainebleau. Chaque pixel de 25 m répond à la question : « quelles seraient les conditions sur un
+bloc qui se trouverait ici ? »
 
-**État : étapes a (météo), b (terrain, zone pilote), c (modèle du rocher), d (grille pilote)
-et e (API et interface).** Les observations et la commande `evaluer` ne sont pas encore faites.
+![Carte du score et détail d'un point](docs/interface.png)
 
-## Installation
+> **Le grès humide est fragile.** Ce score ne remplace pas une vérification sur place : dans le
+> doute, ne grimpez pas. Le modèle n'a encore été comparé à aucune observation de terrain.
+
+**Zone couverte :** 5 × 5 km autour de Franchard, Apremont, Barbizon et du Cuvier.
+
+- [Installer](#installer) · [Utiliser au quotidien](#utiliser-au-quotidien) ·
+  [Lire la carte](#lire-la-carte) · [Comprendre un point](#comprendre-un-point)
+- [Automatiser](#automatiser-la-mise-à-jour) · [Importer un GRIB](#importer-un-run-à-la-main) ·
+  [Réglages](#réglages) · [Dépannage](#dépannage) · [Limites](#limites)
+- [Documentation technique](docs/TECHNIQUE.md) : sources, équations, choix du modèle
+
+## Installer
+
+Il faut Linux ou macOS (sous Windows : WSL), **Python 3.11 ou plus**, **Node.js 20.19 ou plus**
+(22.12 ou plus en version 22), git, une connexion internet et environ 2 Go de disque.
+L'installation a été vérifiée sous Linux seulement. Aucune clé ni aucun compte météo n'est nécessaire.
+
+**1. Récupérer le code** (dépôt privé : votre compte GitHub doit y avoir accès)
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+git clone https://github.com/lazare-rd/carte-conditions-escalade-fontainebleau.git
 ```
 
-## Lancement
-
-```
-cd web && npm install && npm run build && cd ..     # une fois, puis après chaque changement de web/
-.venv/bin/python -m bleau.cli servir                # http://127.0.0.1:8000
+```bash
+cd carte-conditions-escalade-fontainebleau
 ```
 
-Le serveur n'écoute que sur 127.0.0.1 et refuse les requêtes venant d'un autre site. Le port se
-règle dans `config.yaml`. Seul le fond de carte (Plan IGN) demande une connexion.
-Développement : `servir` dans un terminal, `cd web && npm run dev` dans un autre.
+Toutes les commandes suivantes se lancent depuis ce dossier.
 
-## Commandes météo
+**2. Installer le programme**
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -e .
+```
+
+**3. Construire l'interface**
+
+```bash
+cd web && npm install && npm run build && cd ..
+```
+
+**4. Préparer le terrain** : relief et forêt de l'IGN. Environ 160 Mo, une minute, une seule fois.
+
+```bash
+.venv/bin/python -m bleau.cli terrain
+```
+
+**5. Récupérer 14 jours de météo passée**, pour savoir combien d'eau contient le rocher. Environ 3 minutes.
+
+```bash
+.venv/bin/python -m bleau.cli amorcer
+```
+
+Passez ensuite à la section suivante pour la première prévision.
+
+## Utiliser au quotidien
+
+**1. Télécharger la dernière prévision** : 1 à 2 minutes, jusqu'à 2 Go transférés, presque rien
+conservé sur le disque.
+
+```bash
+.venv/bin/python -m bleau.cli telecharger
+```
+
+**2. Calculer les cartes** : moins de 30 secondes.
+
+```bash
+.venv/bin/python -m bleau.cli calculer
+```
+
+**3. Lancer l'application**, puis ouvrir <http://127.0.0.1:8000>. `Ctrl+C` l'arrête.
+
+```bash
+.venv/bin/python -m bleau.cli servir
+```
+
+L'application n'est accessible que depuis votre ordinateur. Vous pouvez la laisser tourner : après
+un nouveau calcul, il suffit de recharger la page.
+
+Météo-France lance une prévision toutes les 3 heures et la publie quelques heures plus tard. Elle
+couvre environ 2 jours.
+
+**Après plus d'une journée sans mise à jour**, comblez d'abord le trou, puis reprenez à l'étape 1 :
+
+```bash
+.venv/bin/python -m bleau.cli amorcer
+```
+
+## Lire la carte
+
+La barre du bas change l'heure affichée (heure de Paris), des 24 h précédant la prévision jusqu'à sa fin.
+
+**Couche**
+- **Score du bloc (V1) :** le modèle complet, avec terrain, soleil, vent local et séchage de chaque face.
+- **Score simple (V0) :** la météo seule, sans terrain. Il sert de comparaison.
+- **Vent au niveau du bloc :** en m/s, une fois freiné par les arbres et le relief.
+
+**Face**
+- **Dessus, nord, est, sud ou ouest :** la face du bloc tournée dans cette direction.
+- **Meilleure face :** y a-t-il au moins une face grimpable ?
+- **Moyenne des faces :** l'état général du bloc.
+
+**Couleurs.** L'échelle va toujours de 0 (rouge sombre) à 1 (vert clair). Elle n'est jamais ajustée
+aux conditions du jour : une carte toute rouge veut dire que c'est mauvais partout.
+
+**Motifs**
+
+| Motif | Sens |
+|---|---|
+| Hachures blanches | **Mouillé** : un film d'eau couvre la surface |
+| Points blancs | **Condensation** : la roche est au point de rosée, ou presque |
+| Tirets verticaux noir et blanc | **Incertain** : le résultat dépend de l'état du rocher il y a 14 jours. La couleur montre le cas le plus pessimiste |
+
+**À savoir :** une couleur assez claire (0,75 par exemple) peut cacher un grès encore humide sous la
+surface. Cliquez sur le point avant de décider.
+
+## Comprendre un point
+
+Cliquez sur la carte, ou saisissez des coordonnées puis « Placer » :
+
+- `48.4461, 2.6372`
+- `48°26'46"N 2°38'14"E`
+
+La fiche s'ouvre en 1 à 3 secondes :
+
+- **Tableau des faces :** score, état et séchage restant. Cliquez sur une face pour en voir le détail.
+  « Après la fin de la prévision » veut dire que la face ne sèche pas d'ici là.
+- **Phrase d'explication :** ce qui limite le score, du plus gênant au moins gênant. Elle affiche
+  « Rocher pas encore sec, ne grimpez pas » dès qu'il reste de l'eau, en surface ou dessous.
+- **Pourquoi ce vent :** du vent prévu à 10 m au vent sur la face, facteur par facteur. × 0,40 pour le
+  couvert veut dire que les arbres ne laissent passer que 40 % du vent.
+- **Météo et terrain :** air, pluie avant et après les arbres, soleil, altitude, couvert.
+- **Courbes :** survolez pour lire les valeurs, cliquez pour aller à cette heure.
+
+La courbe « Composantes » montre d'où vient un mauvais score :
+
+| Composante basse | Cause |
+|---|---|
+| Film d'eau | surface mouillée |
+| Eau interne | grès humide sous la surface |
+| Condensation | roche trop froide par rapport à l'humidité de l'air |
+| Adhérence | roche trop chaude ou très froide, ou air trop chargé en vapeur |
+
+## Automatiser la mise à jour
+
+Avec `cron`, tant que l'ordinateur est allumé. Ouvrez `crontab -e` et ajoutez cette ligne, avec le
+bon chemin :
+
+```
+20 */3 * * *  cd /chemin/carte-conditions-escalade-fontainebleau && .venv/bin/python -m bleau.cli telecharger >> donnees/cron.log 2>&1 && .venv/bin/python -m bleau.cli calculer >> donnees/cron.log 2>&1
+```
+
+Chaque passage peut transférer 1 Go ou plus : espacez-les si votre connexion est limitée. Le journal
+est dans `donnees/cron.log`.
+
+## Importer un run à la main
+
+Dans l'application : « Données météo », choisir le fichier, « Importer ». Les cartes sont recalculées.
+Le fichier doit être un GRIB1 ou GRIB2 d'AROME, de 500 Mo au plus, avec température, humidité,
+vent à 10 m, pluie et rayonnement solaire. S'il manque une variable, le message dit laquelle.
+
+Ou en ligne de commande, suivi de `calculer` :
+
+```bash
+.venv/bin/python -m bleau.cli importer fichier.grib2
+```
+
+## Toutes les commandes
+
+À faire précéder de `.venv/bin/python -m bleau.cli`. Les relancer est sans danger.
 
 | Commande | Effet |
 |---|---|
-| `python -m bleau.cli amorcer --jours 14` | historique depuis l'archive publique Open-Meteo |
-| `python -m bleau.cli telecharger` | archive le dernier run Météo-France en entier et le début des précédents |
-| `python -m bleau.cli telecharger --jours 14` | amorçage depuis les GRIB d'origine (environ 110 Mo par run, 12 Go au total) |
-| `python -m bleau.cli importer fichier.grib2` | import manuel d'un run GRIB1/GRIB2 |
-| `python -m bleau.cli resume` | variables, unités, min/max du dernier run et de l'historique |
-| `python -m bleau.cli terrain` | couches de la zone pilote (environ 160 Mo, moins d'une minute) et images de contrôle |
-| `python -m bleau.cli terrain --zone complete --estimer` | volume à télécharger pour toute la zone |
-| `python -m bleau.cli calculer` | cartes horaires du dernier run archivé (à lancer après `telecharger`) |
-| `python -m bleau.cli vent` | cartes du vent local, vents d'ouest et de nord-est |
-| `python -m bleau.cli sechage` | durées de séchage selon le vent, sensibilité à D, Wmax et Mmax |
-| `python -m pytest` | tests, sans réseau |
+| `servir` | lance l'application |
+| `telecharger` | dernière prévision Météo-France, et début des précédentes |
+| `telecharger --jours 14` | historique depuis Météo-France : plus précis qu'`amorcer`, mais 12 Go et environ 20 minutes |
+| `amorcer` | historique depuis Open-Meteo, léger ; l'infrarouge du ciel est alors estimé |
+| `calculer` | cartes horaires ; `--tout` pour repartir de zéro |
+| `importer fichier` | ajoute un GRIB |
+| `resume` | contenu et valeurs extrêmes des données météo |
+| `terrain` | couches de terrain, avec images de contrôle |
+| `vent` | image du vent local par vent d'ouest et de nord-est |
+| `sechage` | durées de séchage selon le vent |
 
-Toutes sont idempotentes. Exemple de cron (AROME : un run toutes les 3 h) :
+## Réglages
 
-    20 */3 * * *  cd /chemin/bleau && .venv/bin/python -m bleau.cli telecharger >> donnees/cron.log 2>&1 && .venv/bin/python -m bleau.cli calculer >> donnees/cron.log 2>&1
+Tout est dans `config.yaml`, commenté. Relancez `calculer`, puis `servir`, après un changement.
 
-## Sources météo
-
-- **Météo-France, AROME 0,025°** (données ouvertes). Paquets SP1 (T, HR, vent, `tp`, `ssrd`),
-  SP3 (`strd`), SP2 (altitude, échéance 0). `meteofetch` a servi de référence pour les URL et les
-  paquets ; le téléchargement est réécrit ici pour contrôler la taille reçue et supprimer chaque
-  GRIB dès sa lecture. Licence ouverte Etalab 2.0. Constaté le 26/12/2026 : les runs d'il y a
-  14 jours sont encore en ligne (durée de conservation non documentée).
-- **Open-Meteo, bucket public `s3://openmeteo/data_run`** (dépôt open-data annoncé CC BY 4.0,
-  données d'origine Météo-France). Chaque run AROME y est conservé séparément environ 3 mois.
-  Il n'y a pas d'infrarouge descendant. Leur archive stocke `shortwave_radiation` avec une
-  conversion erronée (× 1,296, documentée dans leur code source) ; elle est corrigée à la lecture
-  et a été vérifiée contre le GRIB d'origine du même run.
-
-## Couches de terrain
-
-Grille Lambert-93 à 25 m, GeoTIFF dans `donnees/terrain/<zone>/`. Sources IGN, Licence Ouverte 2.0 :
-LiDAR HD en WMS-Raster, demandé directement à la résolution utile (MNT 5 m, MNH 1 m), et BD Forêt V2
-en WFS. Sur 500 × 500 m, la fraction couverte à 1 m s'écarte d'au plus 0,03 de celle à 0,5 m.
-
-| Couche | Calcul |
+| Réglage | Quand y toucher |
 |---|---|
-| `altitude` | moyenne du MNT dans le pixel |
-| `horizon` | 36 bandes, azimut 0° = nord, sens horaire ; œil à 1,5 m, de 15 m à 2 km |
-| `svf` | `1 - moyenne(sin² horizon)`, relief seul |
-| `couvert_local` | fraction MNH > 3 m, rayon 20 m |
-| `couvert_amont` | 8 bandes (N, NE, … NO), même fraction sur 100 m dans un secteur de 45° |
-| `type` | 0 ouvert, 1 feuillu, 2 résineux, 3 mixte |
+| `serveur: port` | le port 8000 est déjà pris |
+| `vent: k_local`, `k_amont` | le vent en forêt paraît trop faible (baissez) ou trop fort (augmentez) |
+| `rocher: Wmax`, `D` | le rocher sèche plus vite ou plus lentement qu'en réalité |
+| `score: t_chaud_plein`, `t_chaud_nul` | votre tolérance à la chaleur |
 
-Le calcul reprend à la tuile près après une coupure et ne conserve pas les sources.
+Les données sont dans `donnees/`, hors du dépôt. Les cartes d'anciennes prévisions s'effacent seules
+(les deux dernières sont gardées). Si vous supprimez ce dossier, refaites les étapes 4 et 5.
 
-## Modèle
+**Zone plus grande :** elle demande 5,9 Go de téléchargement, et l'interface n'affiche aujourd'hui
+que la zone pilote.
 
-Les équations sont commentées dans le code, et tous les paramètres sont dans `config.yaml`.
+## Dépannage
 
-- `bleau/forcages.py` : soleil (Erbs, horizon, couvert), infrarouge, vent par face, pluie.
-- `bleau/rocher.py` : bilan d'eau et d'énergie d'une face, pas de 10 min, semi-implicite.
-- `bleau/simulation.py` : enchaînement horaire, départs sec et saturé, score V0.
+| Message ou symptôme | Solution |
+|---|---|
+| « Interface non construite » | refaites l'étape 3 de l'installation |
+| « Serveur injoignable » | `servir` est arrêté : relancez-le |
+| « address already in use » | l'application tourne déjà, ou changez `serveur: port` |
+| « hors de la zone calculée » | le point est hors du cadre noir de la carte |
+| « Déjà en cours » | un autre téléchargement ou calcul tourne : attendez qu'il finisse |
+| Prévision ancienne | lancez `telecharger`, `calculer`, puis rechargez la page |
+| Score visible mais pas le fond de carte | le Plan IGN demande une connexion internet |
+| Rien ne s'explique | `resume` montre ce que contiennent les données météo |
 
-Choix faits là où la spec laissait une liberté :
+## Limites
 
-- **PAI des pixels « ouverts » :** celui du type mixte, car certains portent des arbres.
-- **Soleil très bas :** tout le rayonnement est traité en diffus au-delà de 87° de zénith.
-- **Réflexion du sol :** facteur de vue 0,5 pour les faces verticales.
-- **Interception :** Penman avec albédo 0,2 et le terme de vent du score V0.
-- **Vent selon la face :** linéaire entre 1,0 (au vent), 0,8 (de côté) et 0,5 (sous le vent).
-- **Dans l'heure :** température et vapeur de l'air linéaires, flux, vent et pluie constants.
-
-## Calcul sur la grille
-
-`bleau/grille.py` simule tous les pixels, par blocs de 40 000 points, depuis le début de l'historique.
-Il garde l'état du rocher à minuit des derniers jours et repart du plus récent qui précède
-l'affichage, à condition que ni les paramètres, ni le terrain, ni la météo passée n'aient changé.
-Mesuré sur la zone pilote (40 000 pixels, 5 faces, 2 départs, 4 cœurs) : 21 s pour 381 h, 6,5 s avec
-reprise, 640 Mo de mémoire, 61 Mo par run.
-
-## Interface
-
-- `bleau/api.py` (routes), `bleau/rendu.py` (images), `bleau/coordonnees.py` (saisie GPS), `web/`.
-- Échelle de couleur absolue, de 0 à 1, jamais étirée. La clarté croît avec le score : l'ordre se
-  lit sans distinguer rouge et vert. Vent : 0 à 2,5 m/s.
-- Motifs : hachures (mouillé), points (condensation), tirets verticaux noir et blanc (incertain).
-  En vue « moyenne », un motif s'affiche s'il touche au moins 3 faces sur 5.
-- Point : la simulation est refaite à la demande (1 à 3 s) pour donner toutes les composantes.
-- Import d'un GRIB par l'interface : 500 Mo au plus, puis recalcul des cartes.
-
-## Conventions
-
-- UTC en interne ; Europe/Paris réservé à l'affichage.
-- T, HR et vent sont instantanés à l'heure indiquée ; pluie, `ssrd` et `strd` portent sur l'heure
-  qui **se termine** à l'heure indiquée, et n'existent pas à l'échéance 0.
-- Historique : pour chaque heure et chaque variable, échéance la plus courte disponible. Une heure
-  sans donnée reste vide et est signalée ; rien n'est inventé.
-- Cumuls acceptés dans les deux conventions (depuis le run, ou horaire), d'après `stepRange`.
-- Infrarouge absent : `eps = 1,24 (e/T)^(1/7) × (1 + 0,22 c^2,75)`, plafonné à 1 (Brutsaert 1975 et
-  1982, `c` = nébulosité). L'attribut `strd_origine` et le champ `strd_estime` le signalent. Comparée au `strd` d'AROME sur 54 h de décembre 2026, toutes très nuageuses :
-  biais +9 W/m², écart-type 21 W/m². C'est de l'ordre de 1 °C sur la surface du rocher.
-
-## Hypothèses et limites
+**Pas encore fait :** le formulaire d'observation et la commande `evaluer`, qui devaient comparer les
+scores V1 et V0 à des relevés. Rien ne prouve donc que V1 prédit mieux que V0.
 
 - Hors périmètre : comptes utilisateur, déploiement, dévers, forme réelle des blocs, microclimat
   forestier de température et d'humidité.
@@ -135,5 +237,10 @@ reprise, 640 Mo de mémoire, 61 Mo par run.
 - La BD Forêt V2 est plus ancienne que le LiDAR : des pixels classés « ouvert » portent des arbres.
 - Les précipitations AROME comprennent la neige : elle est traitée comme de l'eau liquide.
 - `Wmax` et `D` sont ajustés sur la seule contrainte « 1 à 2 h au soleil et au vent » ; les
-  coefficients de vent sont des estimations non testées. Avec elles, 2 h de séchage au soleil (5 °C, 75 %) demandent 2,5 m/s sur la
+  coefficients de vent sont des estimations non testées. Avec eux, 2 h de séchage au soleil (5 °C, 75 %) demandent 2,5 m/s sur la
   face, soit par vent d'ouest environ 35 km/h de vent AROME à Apremont et plus de 70 km/h à Isatis.
+
+## Données et licences
+
+- Prévisions : Météo-France, AROME (Licence Ouverte 2.0) ; historique via Open-Meteo (CC BY 4.0).
+- Relief, forêt et fond de carte : IGN, Géoplateforme (Licence Ouverte 2.0).

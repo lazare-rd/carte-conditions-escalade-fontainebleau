@@ -1,5 +1,4 @@
-# Configuration de l'application. Les paramètres physiques (rocher, vent, couvert,
-# score) seront ajoutés ici aux étapes b à d, dans ce même fichier.
+# Configuration de l'application : zone, sources, paramètres physiques, serveur.
 
 zone:                    # degrés WGS84
   lat_min: 48.25
@@ -70,7 +69,7 @@ soleil:
   pai_resineux: 2.5
   pai_feuillu_ete: 4.5
   pai_feuillu_hiver: 0.7 # transitions linéaires en avril et en novembre
-  # mixte : moyenne ; ouvert : comme mixte (des arbres y poussent parfois, cf. README)
+  # mixte : moyenne ; ouvert : comme mixte (des arbres y poussent parfois, cf. docs/TECHNIQUE.md)
 
 vent:
   reduction: 0.7         # 10 m en terrain dégagé -> hauteur d'un bloc

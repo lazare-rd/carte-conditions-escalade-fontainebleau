@@ -1,0 +1,112 @@
+# Documentation technique
+
+Pour installer et utiliser l'application, voir le [README](../README.md).
+
+## Sources météo
+
+- **Météo-France, AROME 0,025°** (données ouvertes). Paquets SP1 (T, HR, vent, `tp`, `ssrd`),
+  SP3 (`strd`), SP2 (altitude, échéance 0). `meteofetch` a servi de référence pour les URL et les
+  paquets ; le téléchargement est réécrit ici pour contrôler la taille reçue et supprimer chaque
+  GRIB dès sa lecture. Licence ouverte Etalab 2.0. Constaté le 26/12/2026 : les runs d'il y a
+  14 jours sont encore en ligne (durée de conservation non documentée).
+- **Open-Meteo, bucket public `s3://openmeteo/data_run`** (dépôt open-data annoncé CC BY 4.0,
+  données d'origine Météo-France). Chaque run AROME y est conservé séparément environ 3 mois.
+  Il n'y a pas d'infrarouge descendant. Leur archive stocke `shortwave_radiation` avec une
+  conversion erronée (× 1,296, documentée dans leur code source) ; elle est corrigée à la lecture
+  et a été vérifiée contre le GRIB d'origine du même run.
+
+## Couches de terrain
+
+Grille Lambert-93 à 25 m, GeoTIFF dans `donnees/terrain/<zone>/`. Sources IGN, Licence Ouverte 2.0 :
+LiDAR HD en WMS-Raster, demandé directement à la résolution utile (MNT 5 m, MNH 1 m), et BD Forêt V2
+en WFS. Sur 500 × 500 m, la fraction couverte à 1 m s'écarte d'au plus 0,03 de celle à 0,5 m.
+
+| Couche | Calcul |
+|---|---|
+| `altitude` | moyenne du MNT dans le pixel |
+| `horizon` | 36 bandes, azimut 0° = nord, sens horaire ; œil à 1,5 m, de 15 m à 2 km |
+| `svf` | `1 - moyenne(sin² horizon)`, relief seul |
+| `couvert_local` | fraction MNH > 3 m, rayon 20 m |
+| `couvert_amont` | 8 bandes (N, NE, … NO), même fraction sur 100 m dans un secteur de 45° |
+| `type` | 0 ouvert, 1 feuillu, 2 résineux, 3 mixte |
+
+Le calcul reprend à la tuile près après une coupure et ne conserve pas les sources.
+
+## Modèle
+
+Les équations sont commentées dans le code, et tous les paramètres sont dans `config.yaml`.
+
+- `bleau/forcages.py` : soleil (Erbs, horizon, couvert), infrarouge, vent par face, pluie.
+- `bleau/rocher.py` : bilan d'eau et d'énergie d'une face, pas de 10 min, semi-implicite.
+- `bleau/simulation.py` : enchaînement horaire, départs sec et saturé, score V0.
+
+Choix faits là où la spec laissait une liberté :
+
+- **PAI des pixels « ouverts » :** celui du type mixte, car certains portent des arbres.
+- **Soleil très bas :** tout le rayonnement est traité en diffus au-delà de 87° de zénith.
+- **Réflexion du sol :** facteur de vue 0,5 pour les faces verticales.
+- **Interception :** Penman avec albédo 0,2 et le terme de vent du score V0.
+- **Vent selon la face :** linéaire entre 1,0 (au vent), 0,8 (de côté) et 0,5 (sous le vent).
+- **Dans l'heure :** température et vapeur de l'air linéaires, flux, vent et pluie constants.
+
+### Score V1
+
+Pour chaque face, à chaque heure :
+
+    score = sec_film × sec_interne × sec_cond × √(f_T × f_e)
+
+| Terme | Vaut 1 quand | Vaut 0 quand |
+|---|---|---|
+| `sec_film` | aucun film d'eau (`W` = 0) | `W` ≥ 0,05 mm |
+| `sec_interne` | le front sec atteint 2 mm de profondeur | eau interne `M` à son maximum (1 mm) |
+| `sec_cond` | roche à 0,5 °C ou plus au-dessus du point de rosée | roche au point de rosée ou en dessous |
+| `f_T` | roche entre 0 et 10 °C | roche à −10 °C ou moins, à 28 °C ou plus |
+| `f_e` | écart de vapeur entre la peau (30 °C) et l'air ≥ 3,5 kPa | écart ≤ 1,5 kPa |
+
+Entre les deux, la variation est linéaire. Le score V0 garde la forme `sec × √(f_T × f_e)`, avec la
+température de l'air et un seul film d'eau, sans terrain, soleil ni faces.
+
+### Vent sur une face
+
+    vent = AROME × 0,7 × exp(−1,2 × couvert local) × exp(−0,8 × couvert amont) × relief × face
+
+Le relief va de 1 (dégagé) à 0,4 (abrité), la face de 1 (au vent) à 0,5 (sous le vent) ; le résultat
+n'est jamais inférieur à 0,2 m/s.
+
+## Calcul sur la grille
+
+`bleau/grille.py` simule tous les pixels, par blocs de 40 000 points, depuis le début de l'historique.
+Il garde l'état du rocher à minuit des derniers jours et repart du plus récent qui précède
+l'affichage, à condition que ni les paramètres, ni le terrain, ni la météo passée n'aient changé.
+Mesuré sur la zone pilote (40 000 pixels, 5 faces, 2 départs, 4 cœurs) : 21 s pour 381 h, 6,5 s avec
+reprise, 640 Mo de mémoire, 61 Mo par run.
+
+## Interface
+
+- `bleau/api.py` (routes), `bleau/rendu.py` (images), `bleau/coordonnees.py` (saisie GPS), `web/`.
+- Échelle de couleur absolue, de 0 à 1, jamais étirée. La clarté croît avec le score : l'ordre se
+  lit sans distinguer rouge et vert. Vent : 0 à 2,5 m/s.
+- Motifs : hachures (mouillé), points (condensation), tirets verticaux noir et blanc (incertain).
+  En vue « moyenne », un motif s'affiche s'il touche au moins 3 faces sur 5.
+- Point : la simulation est refaite à la demande (1 à 3 s) pour donner toutes les composantes.
+- Import d'un GRIB par l'interface : 500 Mo au plus, puis recalcul des cartes.
+
+## Conventions
+
+- UTC en interne ; Europe/Paris réservé à l'affichage.
+- T, HR et vent sont instantanés à l'heure indiquée ; pluie, `ssrd` et `strd` portent sur l'heure
+  qui **se termine** à l'heure indiquée, et n'existent pas à l'échéance 0.
+- Historique : pour chaque heure et chaque variable, échéance la plus courte disponible. Une heure
+  sans donnée reste vide et est signalée ; rien n'est inventé.
+- Cumuls acceptés dans les deux conventions (depuis le run, ou horaire), d'après `stepRange`.
+- Infrarouge absent : `eps = 1,24 (e/T)^(1/7) × (1 + 0,22 c^2,75)`, plafonné à 1 (Brutsaert 1975 et
+  1982, `c` = nébulosité). L'attribut `strd_origine` et le champ `strd_estime` le signalent. Comparée au `strd` d'AROME sur 54 h de décembre 2026, toutes très nuageuses :
+  biais +9 W/m², écart-type 21 W/m². C'est de l'ordre de 1 °C sur la surface du rocher.
+
+## Développement
+
+`servir` dans un terminal, `cd web && npm run dev` dans un autre. Tests, sans réseau :
+`.venv/bin/python -m pytest`.
+
+Si vous modifiez le modèle dans le code, augmentez `VERSION` dans `bleau/grille.py` : les états
+sauvegardés ne seront pas réutilisés. Un changement de `config.yaml` est détecté tout seul.
