@@ -47,6 +47,10 @@ def main(argv=None):
     i.add_argument("fichier")
     r = s.add_parser("resume", help="variables, unités, min/max d'un run ou de l'historique")
     r.add_argument("--run", help="fichier .nc ; par défaut le dernier run archivé")
+    g = s.add_parser("terrain", help="calcule les couches de terrain (une seule fois)")
+    g.add_argument("--zone", choices=("pilote", "complete"), default="pilote")
+    g.add_argument("--estimer", action="store_true", help="affiche seulement le volume à télécharger")
+    g.add_argument("--confirmer", action="store_true", help="obligatoire pour la zone complète")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     cfg = config.charger(a.config)
@@ -66,6 +70,16 @@ def main(argv=None):
             runs = archive.lister(cfg)
             ds = importer(a.fichier, cfg, archive.lire(runs[-1]).alt if runs else None)
             print(archive.ecrire(ds, archive.chemin_run(cfg, ds.attrs["run"], "import")))
+        elif a.cmd == "terrain":
+            from . import terrain
+            v = terrain.estimer(cfg, a.zone)
+            print(f"Zone {a.zone} : {v['km2']:.0f} km², {v['tuiles']} tuiles, {v['mo']:.0f} Mo à télécharger")
+            if a.zone == "complete" and not (a.confirmer or a.estimer):
+                raise ValueError("ajoutez --confirmer pour lancer la zone complète")
+            if not a.estimer:
+                print(terrain.construire(cfg, a.zone))
+                from .apercu import images
+                print(*images(cfg, a.zone), sep="\n")
         elif a.cmd == "resume":
             runs = archive.lister(cfg)
             if not a.run and not runs:
@@ -78,7 +92,7 @@ def main(argv=None):
                         f"({len(h.heure)} h, {len(runs)} runs)")
             m = h.attrs["heures_manquantes"]
             print(f"  heures incomplètes : {len(m)} {m[:12]}")
-    except (ValueError, OSError) as e:
+    except (ValueError, OSError, RuntimeError) as e:
         print(f"Erreur : {e}", file=sys.stderr)
         return 2
     return 0

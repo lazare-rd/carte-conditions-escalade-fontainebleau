@@ -4,8 +4,8 @@ Application locale : pour chaque heure, une carte des conditions (rocher sec et 
 en forêt de Fontainebleau. La valeur d'un pixel signifie « conditions sur un bloc qui se
 trouverait ici ».
 
-**État : étape a (météo, archive, amorçage).** Le terrain, le modèle du rocher, l'API et
-l'interface ne sont pas encore faits.
+**État : étapes a (météo) et b (terrain, zone pilote).** Le modèle du rocher, l'API et l'interface
+ne sont pas encore faits.
 
 ## Installation
 
@@ -22,6 +22,8 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 | `python -m bleau.cli telecharger --jours 14` | amorçage depuis les GRIB d'origine (environ 110 Mo par run, 12 Go au total) |
 | `python -m bleau.cli importer fichier.grib2` | import manuel d'un run GRIB1/GRIB2 |
 | `python -m bleau.cli resume` | variables, unités, min/max du dernier run et de l'historique |
+| `python -m bleau.cli terrain` | couches de la zone pilote (environ 260 Mo, moins d'une minute) et images de contrôle |
+| `python -m bleau.cli terrain --zone complete --estimer` | volume à télécharger pour toute la zone |
 | `python -m pytest` | tests, sans réseau |
 
 Toutes sont idempotentes. Exemple de cron (AROME : un run toutes les 3 h) :
@@ -41,6 +43,23 @@ Toutes sont idempotentes. Exemple de cron (AROME : un run toutes les 3 h) :
   conversion erronée (× 1,296, documentée dans leur code source) ; elle est corrigée à la lecture
   et a été vérifiée contre le GRIB d'origine du même run.
 
+## Couches de terrain
+
+Grille Lambert-93 à 25 m, GeoTIFF dans `donnees/terrain/<zone>/`. Sources IGN, Licence Ouverte 2.0 :
+LiDAR HD en WMS-Raster, demandé directement à la résolution utile (MNT 5 m, MNH 1 m), et BD Forêt V2
+en WFS. Sur 500 × 500 m, la fraction couverte à 1 m s'écarte d'au plus 0,03 de celle à 0,5 m.
+
+| Couche | Calcul |
+|---|---|
+| `altitude` | moyenne du MNT dans le pixel |
+| `horizon` | 36 bandes, azimut 0° = nord, sens horaire ; œil à 1,5 m, de 15 m à 2 km |
+| `svf` | `1 - moyenne(sin² horizon)`, relief seul |
+| `couvert_local` | fraction MNH > 3 m, rayon 20 m |
+| `couvert_amont` | 8 bandes (N, NE, … NO), même fraction sur 100 m dans un secteur de 45° |
+| `type` | 0 ouvert, 1 feuillu, 2 résineux, 3 mixte |
+
+Le calcul reprend à la tuile près après une coupure et ne conserve pas les sources.
+
 ## Conventions
 
 - UTC en interne ; Europe/Paris réservé à l'affichage.
@@ -57,6 +76,8 @@ Toutes sont idempotentes. Exemple de cron (AROME : un run toutes les 3 h) :
 
 - Hors périmètre : comptes utilisateur, déploiement, dévers, forme réelle des blocs, microclimat
   forestier de température et d'humidité.
+- Le couvert compte tout ce qui dépasse 3 m, bâtiments compris (Barbizon).
+- La BD Forêt V2 est plus ancienne que le LiDAR : des pixels classés « ouvert » portent des arbres.
 - Les précipitations AROME comprennent la neige : elle est traitée comme de l'eau liquide.
 - `Wmax` et `D` seront ajustés sur la seule contrainte « 1 à 2 h au soleil et au vent » ; les
   coefficients de vent sont des estimations non testées.

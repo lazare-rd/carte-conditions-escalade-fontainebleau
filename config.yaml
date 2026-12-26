@@ -33,3 +33,27 @@ amorcage:
   grille_lat0: 37.5      # premier point (sud-ouest) et pas de la grille AROME
   grille_lon0: -12.0
   grille_pas: 0.025
+
+terrain:
+  crs: 2154              # Lambert-93
+  resolution: 25         # m, grille de sortie
+  tuile: 1000            # m, unité de traitement et de reprise
+  # Emprises en Lambert-93 (x_min, y_min, x_max, y_max), multiples de la résolution.
+  # `complete` est déduite de `zone` ; elle demande l'option --confirmer.
+  pilote: [669000, 6811750, 674000, 6816750]     # Franchard - Apremont, 5 x 5 km
+  wms: https://data.geopf.fr/wms-r/wms
+  wfs: https://data.geopf.fr/wfs/ows
+  couche_mnt: IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93
+  couche_mnh: IGNF_LIDAR-HD_MNH_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93
+  couche_foret: LANDCOVER.FORESTINVENTORY.V2:formation_vegetale
+  resolution_mnt: 5      # m, demandée au serveur
+  resolution_mnh: 1      # m
+  # Horizon du relief
+  azimuts: 36
+  portee_horizon: 2000   # m, égale à la marge de MNT chargée autour de la zone
+  depart_horizon: 15     # m, on ignore ce qui est dans le pixel lui-même (demi-côté 12,5 m)
+  hauteur_oeil: 1.5      # m au-dessus du sol, mi-hauteur d'un bloc
+  # Couvert
+  seuil_arbre: 3.0       # m, hauteur MNH au-delà de laquelle un pixel est couvert
+  rayon_local: 20        # m
+  rayon_amont: 100       # m
