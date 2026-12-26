@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import pytest
 from pyproj import Transformer
@@ -23,8 +25,8 @@ def monde(cfg, monkeypatch):
     s = _serie(96, pluie_h=(3, 4, 30, 55), hr=85.0)
     s["strd_estime"] = ("heure", np.zeros(96, bool))
     monkeypatch.setattr(terrain, "charger", lambda *_: c)
-    monkeypatch.setattr(archive, "lister", lambda *_: [None])
-    monkeypatch.setattr(archive, "lire", lambda _: type("R", (), {"attrs": {"run": "2026-02-12T06:00"}}))
+    monkeypatch.setattr(archive, "lister", lambda *_: [Path(__file__)])
+    monkeypatch.setattr(archive, "lire", lambda _: type("R", (), {"alt": None, "attrs": {"run": "2026-02-12T06:00"}}))
     monkeypatch.setattr(archive, "serie", lambda *_: s)
     return c, s
 

@@ -1,0 +1,78 @@
+import io
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from bleau import api, coordonnees, grille, rendu
+from bleau.meteo import archive
+
+from . import conftest as c
+from .test_grille import monde  # noqa: F401
+
+
+@pytest.mark.parametrize("texte", [
+    "48.4461, 2.6372", "48.4461 2.6372", "48,4461 ; 2,6372", "48.4461N 2.6372E", "2.6372 E, 48.4461 N",
+    "48°26'46\"N 2°38'14\"E", "48° 26′ 46″ N, 2° 38′ 14″ E", "2°38'14\"E 48°26'46\"N", "48°26.766'N 2°38.232'E"])
+def test_coordonnees_valides(texte):
+    assert coordonnees.lire(texte) == pytest.approx((48.4461, 2.6372), abs=1e-4)
+
+
+def test_hemispheres():
+    assert coordonnees.lire("10°0'0\"S 20°30'0\"O") == pytest.approx((-10, -20.5))
+
+
+@pytest.mark.parametrize("texte", ["", "abc", "48.4461", "95, 2.6", "48.4, 200", "48°70'00\"N 2°38'14\"E",
+                                   "48.4N 2.6N", "48.4461, 2.6372, 7", "48°26'46\"N"])
+def test_coordonnees_invalides(texte):
+    with pytest.raises(ValueError, match="Formats acceptés"):
+        coordonnees.lire(texte)
+
+
+@pytest.fixture
+def client(cfg, monde):  # noqa: F811
+    grille.calculer(cfg)
+    return TestClient(api.creer(cfg))
+
+
+def test_etat_et_cartes(client):
+    e = client.get("/api/etat").json()
+    assert len(e["coins"]) == 4 and e["heures"] and not e["calcul"]["en_cours"]
+    for couche in rendu.COUCHES:
+        for vue in rendu.VUES:
+            r = client.get(f"/api/carte/{couche}/{vue}/3.png")
+            assert Image.open(io.BytesIO(r.content)).size == (96, 64)
+    assert client.get("/api/carte/score_v1/dessus/9999.png").status_code == 404
+    assert client.get("/api/carte/autre/dessus/0.png").status_code == 404
+
+
+def test_point_et_hors_zone(client, monde):  # noqa: F811
+    lat, lon = grille.points(monde[0], 2154)
+    d = client.get("/api/point", params={"lat": lat[40], "lon": lon[40]}).json()
+    n = len(d["heures"])
+    assert np.shape(d["par_face"]["score"]) == (n, 5) and len(d["vent"]["f_amont"]) == n
+    # Le vent d'une face est bien le produit des facteurs affichés.
+    v, k = d["vent"], n // 2
+    produit = v["arome"][k] * v["f_reduction"] * v["f_local"][k] * v["f_amont"][k] * v["f_relief"][k]
+    assert v["local"][k] == pytest.approx(produit, abs=0.02)
+    r = client.get("/api/coordonnees", params={"q": "43.6, 1.44"})
+    assert r.status_code == 422 and "hors de la zone" in r.json()["detail"]
+    assert "Formats" in client.get("/api/coordonnees", params={"q": "ici"}).json()["detail"]
+
+
+def test_import_refuse(client, tmp_path):
+    f = c.ecrire_run(tmp_path / "r.grib", sans=("tp",))
+    r = client.post("/api/meteo/import", files={"fichier": f.open("rb")})
+    assert r.status_code == 422 and "précipitations" in r.json()["detail"]
+    r = client.post("/api/meteo/import", files={"fichier": b"x"}, headers={"origin": "http://exemple.org"})
+    assert r.status_code == 403
+    assert client.get("/api/etat", headers={"host": "exemple.org"}).status_code == 400
+
+
+def test_echelle_absolue():
+    r = {"score_min": np.full((1, 5, 4, 4), 100, "uint8"), "motifs": np.zeros((1, 5, 4, 4), "uint8")}
+    v, _ = rendu.choisir_vue(r, "score_v1", "sud", 0)
+    assert (v == 0.5).all()                      # une carte uniforme n'est pas étirée
+    clarte = rendu.RAMPES["score"] @ [0.299, 0.587, 0.114]
+    assert (np.diff(clarte) > -1).all()          # ordre lisible sans distinguer rouge et vert

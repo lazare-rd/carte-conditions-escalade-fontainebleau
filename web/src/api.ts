@@ -1,0 +1,49 @@
+export type N = number | null;
+export type ParFace = Record<
+  "Ts" | "W" | "M" | "sec_film" | "sec_interne" | "sec_cond" | "f_T" | "f_e" | "soleil" | "vent" |
+  "f_face" | "pluie" | "score" | "score_max" | "sechage", N[][]>;
+
+export interface Etat {
+  run: string; heures: string[]; faces: string[]; coins: [number, number][]; version: string;
+  strd_estime_h: number; debut_simulation: string;
+  legende: { score: string[]; vent: string[]; vent_max: number };
+  calcul: { en_cours: boolean; erreur: string | null };
+}
+
+export interface Point {
+  lat: number; lon: number; faces: string[]; heures: string[]; par_face: ParFace;
+  incertain: boolean[][]; verglas: boolean[][];
+  meteo: Record<"t" | "hr" | "rosee" | "pluie" | "pluie_sol" | "ssrd" | "strd", N[]>;
+  vent: { arome: N[]; origine: N[]; local: N[]; f_reduction: number; f_local: N[]; f_amont: N[]; f_relief: N[] };
+  soleil: { visible: (boolean | null)[]; tau_direct: N[]; tau_diffus: N[] };
+  score_v0: N[]; seuil_sec: number;
+  terrain: { altitude: number; svf: number; couvert_local: number; type: string };
+}
+
+export async function appel<T>(url: string, options?: RequestInit): Promise<T> {
+  let r: Response;
+  try {
+    r = await fetch(url, options);
+  } catch {
+    throw new Error("Serveur injoignable : relancez `python -m bleau.cli servir`.");
+  }
+  const j = await r.json().catch(() => ({ detail: `Erreur ${r.status}` }));
+  if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : `Erreur ${r.status}`);
+  return j as T;
+}
+
+// Les heures de l'API sont en UTC, l'affichage en heure de Paris.
+const format = (o: Intl.DateTimeFormatOptions) => {
+  const f = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", ...o });
+  return (h: string) => f.format(new Date(h.slice(0, 19) + "Z"));
+};
+export const heureLongue = format({ weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+export const heureCourte = format({ weekday: "short", hour: "2-digit", minute: "2-digit" });
+export const jour = format({ weekday: "short", day: "numeric" });
+export const heureSeule = format({ hour: "numeric" });
+
+export const nb = (v: N | undefined, d = 1) =>
+  v == null ? "–" : v.toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d });
+
+export const echapper = (t: string) =>
+  t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);

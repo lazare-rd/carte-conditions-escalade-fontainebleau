@@ -4,14 +4,25 @@ Application locale : pour chaque heure, une carte des conditions (rocher sec et 
 en forêt de Fontainebleau. La valeur d'un pixel signifie « conditions sur un bloc qui se
 trouverait ici ».
 
-**État : étapes a (météo), b (terrain, zone pilote), c (modèle du rocher) et d (grille pilote).**
-L'API et l'interface ne sont pas encore faites.
+**État : étapes a (météo), b (terrain, zone pilote), c (modèle du rocher), d (grille pilote)
+et e (API et interface).** Les observations et la commande `evaluer` ne sont pas encore faites.
 
 ## Installation
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 ```
+
+## Lancement
+
+```
+cd web && npm install && npm run build && cd ..     # une fois, puis après chaque changement de web/
+.venv/bin/python -m bleau.cli servir                # http://127.0.0.1:8000
+```
+
+Le serveur n'écoute que sur 127.0.0.1 et refuse les requêtes venant d'un autre site. Le port se
+règle dans `config.yaml`. Seul le fond de carte (Plan IGN) demande une connexion.
+Développement : `servir` dans un terminal, `cd web && npm run dev` dans un autre.
 
 ## Commandes météo
 
@@ -88,6 +99,16 @@ l'affichage, à condition que ni les paramètres, ni le terrain, ni la météo p
 Mesuré sur la zone pilote (40 000 pixels, 5 faces, 2 départs, 4 cœurs) : 21 s pour 381 h, 6,5 s avec
 reprise, 640 Mo de mémoire, 61 Mo par run.
 
+## Interface
+
+- `bleau/api.py` (routes), `bleau/rendu.py` (images), `bleau/coordonnees.py` (saisie GPS), `web/`.
+- Échelle de couleur absolue, de 0 à 1, jamais étirée. La clarté croît avec le score : l'ordre se
+  lit sans distinguer rouge et vert. Vent : 0 à 2,5 m/s.
+- Motifs : hachures (mouillé), points (condensation), tirets verticaux noir et blanc (incertain).
+  En vue « moyenne », un motif s'affiche s'il touche au moins 3 faces sur 5.
+- Point : la simulation est refaite à la demande (1 à 3 s) pour donner toutes les composantes.
+- Import d'un GRIB par l'interface : 500 Mo au plus, puis recalcul des cartes.
+
 ## Conventions
 
 - UTC en interne ; Europe/Paris réservé à l'affichage.
@@ -104,6 +125,11 @@ reprise, 640 Mo de mémoire, 61 Mo par run.
 
 - Hors périmètre : comptes utilisateur, déploiement, dévers, forme réelle des blocs, microclimat
   forestier de température et d'humidité.
+- L'humidité relative n'agit que par la condensation, à moins de 0,5 °C du point de rosée, et par le
+  séchage. Le grès n'absorbe pas l'humidité de l'air : par temps froid et brumeux (94 %), une face
+  sèche garde un score proche de 0,95, sans doute trop optimiste.
+- Un score de 0,75 peut correspondre à un grès encore humide sous la surface : la fiche du point le
+  signale, la couleur seule ne le montre pas.
 - Le relief ne fait que freiner le vent : l'accélération sur les crêtes et platières n'est pas modélisée.
 - Le couvert compte tout ce qui dépasse 3 m, bâtiments compris (Barbizon).
 - La BD Forêt V2 est plus ancienne que le LiDAR : des pixels classés « ouvert » portent des arbres.

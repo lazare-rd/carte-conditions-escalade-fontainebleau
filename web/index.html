@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Conditions d'escalade à Fontainebleau</title>
+  <link rel="icon" href="data:,">
+</head>
+<body>
+  <main id="carte" aria-label="Carte des conditions"></main>
+
+  <section id="reglages" aria-label="Réglages de la carte">
+    <h1>Conditions à Fontainebleau</h1>
+    <div class="choix">
+      <label>Couche
+        <select id="couche">
+          <option value="score_v1">Score du bloc (V1)</option>
+          <option value="score_v0">Score simple, sans terrain (V0)</option>
+          <option value="vent">Vent au niveau du bloc</option>
+        </select>
+      </label>
+      <label>Face
+        <select id="vue">
+          <option value="meilleure">Meilleure face</option>
+          <option value="moyenne">Moyenne des faces</option>
+          <option value="dessus">Dessus</option>
+          <option value="nord">Nord</option>
+          <option value="est">Est</option>
+          <option value="sud">Sud</option>
+          <option value="ouest">Ouest</option>
+        </select>
+      </label>
+    </div>
+    <form id="gps">
+      <label for="coord">Point GPS (ou clic sur la carte)</label>
+      <div class="ligne">
+        <input id="coord" type="text" autocomplete="off" placeholder="48.4461, 2.6372 ou 48°26'46&quot;N 2°38'14&quot;E">
+        <button>Placer</button>
+      </div>
+      <p id="erreur" class="erreur" role="alert"></p>
+    </form>
+    <div id="legende"></div>
+    <label class="opacite">Opacité de la carte
+      <input id="opacite" type="range" min="0" max="100" value="65">
+    </label>
+    <p class="avertissement"><strong>Le grès humide est fragile.</strong> Ce score ne remplace pas une
+      vérification sur place : dans le doute, ne grimpez pas.</p>
+    <details>
+      <summary>Données météo</summary>
+      <p id="run"></p>
+      <form id="import">
+        <label>Importer un run AROME (GRIB1 ou GRIB2)
+          <input id="fichier" type="file" required>
+        </label>
+        <button>Importer</button>
+        <p id="etat-import" role="status"></p>
+      </form>
+    </details>
+  </section>
+
+  <section id="temps" aria-label="Heure affichée">
+    <button id="avant" aria-label="Heure précédente">◀</button>
+    <div>
+      <output id="heure"></output>
+      <input id="curseur" type="range" min="0" value="0" aria-label="Heure">
+      <div id="jours" aria-hidden="true"></div>
+    </div>
+    <button id="apres" aria-label="Heure suivante">▶</button>
+  </section>
+
+  <aside id="panneau" hidden aria-label="Détail du point"></aside>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

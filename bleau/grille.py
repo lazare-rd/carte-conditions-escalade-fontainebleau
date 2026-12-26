@@ -139,7 +139,8 @@ def calculer(cfg, zone="pilote", reprendre=True) -> dict:
              "faces": list(fo.FACES), "emprise": couches["emprise"], "crs": cfg["terrain"]["crs"],
              "resolution": cfg["terrain"]["resolution"], "debut_simulation": heures[0].isoformat(),
              "repris_de": meta["heure"] if meta else None,
-             "strd_estime_h": int(serie.strd_estime.sum()), "duree_s": round(time.time() - t0, 1),
+             "strd_estime_h": int(serie.strd_estime.sum()), "calcule_le": int(time.time()),
+             "duree_s": round(time.time() - t0, 1),
              "echelles": {"score": ECHELLE_SCORE, "vent": ECHELLE_VENT}}
     (tmp / "meta.json").write_text(json.dumps(infos))
     passes = meta["jours"] if meta else {}

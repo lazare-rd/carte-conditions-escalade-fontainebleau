@@ -127,3 +127,6 @@ grille:
   heures_passees: 24     # heures conservées avant le run, pour l'affichage
   etats_gardes: 4        # jours d'états sauvegardés pour la reprise
   resultats_gardes: 2    # nombre de runs dont on garde les cartes
+
+serveur:
+  port: 8000             # toujours sur 127.0.0.1
