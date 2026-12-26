@@ -157,3 +157,15 @@ def test_liste_meilleure_source_en_dernier(cfg):
     for src in ("meteofrance", "openmeteo"):
         archive.ecrire(_run("2026-01-01T00", 1, src), archive.chemin_run(cfg, "2026-01-01T00", src))
     assert archive.lister(cfg)[-1].stem.endswith("meteofrance")
+
+
+def test_amorcage_ecrit_dans_le_fil_principal(cfg, monkeypatch):
+    """HDF5 affiche de fausses erreurs quand un NetCDF est créé dans un autre fil."""
+    import threading
+    fils = []
+    monkeypatch.setattr(openmeteo, "_fs", lambda: None)
+    monkeypatch.setattr(openmeteo, "altitude", lambda *_: None)
+    monkeypatch.setattr(openmeteo, "lire_run", lambda c, r, *_: xr.Dataset() if r.hour else "absent")
+    monkeypatch.setattr(archive, "ecrire", lambda *_: fils.append(threading.current_thread()))
+    etats = openmeteo.amorcer(cfg, 1, pd.Timestamp("2026-02-12T10:00"))
+    assert etats == {"absent": 1, "archive": 8} and set(fils) == {threading.main_thread()}

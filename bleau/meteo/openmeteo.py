@@ -59,10 +59,10 @@ def altitude(cfg, fs) -> xr.DataArray:
     return xr.DataArray(v, dims=("lat", "lon"), coords={"lat": lats, "lon": lons})
 
 
-def telecharger_run(cfg, run, alt, fs):
+def lire_run(cfg, run, alt, fs) -> xr.Dataset | str:
+    """Le run prêt à archiver, ou la raison de son absence. N'écrit rien : voir `amorcer`."""
     run = pd.Timestamp(run)
-    dest = archive.chemin_run(cfg, run, "openmeteo")
-    if dest.exists() or archive.chemin_run(cfg, run, "meteofrance").exists():
+    if archive.chemin_run(cfg, run, "openmeteo").exists() or archive.chemin_run(cfg, run, "meteofrance").exists():
         return "present"
     a = cfg["amorcage"]
     base = f"{a['bucket']}/data_run/{a['modele']}/{run:%Y/%m/%d/%H%M}Z"
@@ -85,12 +85,10 @@ def telecharger_run(cfg, run, alt, fs):
                                                   coords={"lat": lats, "lon": lons})
                        for k in range(v.shape[2]) if not np.isnan(v[..., k]).any()}
     try:
-        ds = archive.construire_run(run, champs, alt, "openmeteo")
+        return archive.construire_run(run, champs, alt, "openmeteo")
     except (ValueError, KeyError, IndexError) as e:
         log.warning("Run %s écarté : %s", run, e)
         return "incomplet"
-    archive.ecrire(ds, dest)
-    return "archive"
 
 
 def amorcer(cfg, jours=None, maintenant=None) -> dict[str, int]:
@@ -99,8 +97,15 @@ def amorcer(cfg, jours=None, maintenant=None) -> dict[str, int]:
     runs = pd.date_range((maintenant - pd.Timedelta(days=jours)).floor("3h"), maintenant, freq="3h")
     fs = _fs()
     alt = altitude(cfg, fs)
+    etats = []
+    # Lecture réseau en parallèle, écriture dans ce seul fil : HDF5 affiche sinon, selon sa
+    # version, de longs messages d'erreur sans objet pour chaque nouveau fil.
     with ThreadPoolExecutor(24) as ex:
-        etats = list(ex.map(lambda r: telecharger_run(cfg, r, alt, fs), runs))
+        for run, r in zip(runs, ex.map(lambda r: lire_run(cfg, r, alt, fs), runs)):
+            if isinstance(r, xr.Dataset):
+                archive.ecrire(r, archive.chemin_run(cfg, run, "openmeteo"))
+                r = "archive"
+            etats.append(r)
     for r, e in zip(runs, etats):
         if e in ("absent", "incomplet"):
             log.info("Run %s : %s", r, e)

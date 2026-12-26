@@ -216,6 +216,7 @@ que la zone pilote.
 | « address already in use » | l'application tourne déjà, ou changez `serveur: port` |
 | « hors de la zone calculée » | le point est hors du cadre noir de la carte |
 | « Déjà en cours » | un autre téléchargement ou calcul tourne : attendez qu'il finisse |
+| Longs messages `HDF5-DIAG … No such file or directory` à propos d'un `.tmp` | sans gravité : HDF5 les affiche en créant un fichier, qui est bien écrit |
 | Prévision ancienne | lancez `telecharger`, `calculer`, puis rechargez la page |
 | Score visible mais pas le fond de carte | le Plan IGN demande une connexion internet |
 | Rien ne s'explique | `resume` montre ce que contiennent les données météo |
