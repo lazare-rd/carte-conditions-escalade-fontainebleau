@@ -33,6 +33,13 @@ en WFS. Sur 500 × 500 m, la fraction couverte à 1 m s'écarte d'au plus 0,03 d
 | `couvert_local` | fraction MNH > 3 m, rayon 20 m |
 | `couvert_amont` | 8 bandes (N, NE, … NO), même fraction sur 100 m dans un secteur de 45° |
 | `type` | 0 ouvert, 1 feuillu, 2 résineux, 3 mixte |
+| `f_relief`, `deviation` | 24 bandes (tous les 15°) : facteur du relief et déviation du vent en degrés |
+| `couvert_hiver`, `couvert_ete` | 24 bandes : vent à 1,5 m / vent à 100 m selon les arbres |
+
+`sources_vent.npz` garde à 10 m ce dont ces quatre couches dépendent : la commande `vent` les refait sans
+télécharger. `vol_lidar.txt` dit si le vol LiDAR était sans feuilles. Constaté le 27/12/2026 : tous les vols sur la zone datent
+du 27/01 au 20/03/2024, donc sans feuilles. Sur la zone pilote, la fraction couverte médiane des feuillus
+(0,88) reste supérieure à celle des résineux (0,83) : la sous-estimation semble limitée.
 
 Le calcul reprend à la tuile près après une coupure et ne conserve pas les sources.
 
@@ -49,7 +56,7 @@ Choix faits là où la spec laissait une liberté :
 - **PAI des pixels « ouverts » :** celui du type mixte, car certains portent des arbres.
 - **Soleil très bas :** tout le rayonnement est traité en diffus au-delà de 87° de zénith.
 - **Réflexion du sol :** facteur de vue 0,5 pour les faces verticales.
-- **Interception :** Penman avec albédo 0,2 et le terme de vent du score V0.
+- **Interception :** Penman avec albédo 0,2 et le terme de vent du score V0, avec le vent à 10 m pour lequel la formule est établie.
 - **Vent selon la face :** linéaire entre 1,0 (au vent), 0,8 (de côté) et 0,5 (sous le vent).
 - **Dans l'heure :** température et vapeur de l'air linéaires, flux, vent et pluie constants.
 
@@ -84,10 +91,34 @@ estimation ; aucune mesure d'hiver n'a été trouvée.
 
 ### Vent sur une face
 
-    vent = AROME × 0,7 × exp(−1,2 × couvert local) × exp(−0,8 × couvert amont) × relief × face
+    vent = AROME à 100 m × relief × couvert × face        (jamais moins de 0,2 m/s)
 
-Le relief va de 1 (dégagé) à 0,4 (abrité), la face de 1 (au vent) à 0,5 (sous le vent) ; le résultat
-n'est jamais inférieur à 0,2 m/s.
+`bleau/vent.py`. On part de 100 m car le vent à 10 m contient déjà la rugosité moyenne de la maille : la forêt
+serait comptée deux fois. Si ce niveau manque sur les 14 derniers jours, le calcul s'arrête.
+
+**Relief**, sur le MNT sol nu lissé (gaussienne, σ = 15 m) :
+
+    s = A · FFT⁻¹[ FFT(z) · (k·u)² / |k| ]                 F_lin = clip(1 + s, 0,5, 1,6)
+    t = A · FFT⁻¹[ FFT(z) · (k·u)(k·n) / |k| ]             déviation = atan(t / F_lin)
+    F_relief = (1 − w) · F_lin + w · 0,25                  w = smoothstep(Sx, début, plein)
+
+`s` accélère les crêtes et ralentit les creux ; `t`, tiré de la même théorie, projeté sur la normale `n`, dévie le vent :
+il se rapproche de l'axe des vallées et contourne les buttes. La face exposée et la pluie battante suivent la
+direction déviée. `Sx` est l'angle maximal vers le vent entre 20 et 300 m (Winstral), moyenné sur ± 15°. Les
+seuils vont de 8° et 17° (ouvert) à 4° et 10° (forêt), selon le couvert entre le point et la crête. Dans
+l'abri, la déviation est ramenée à zéro : la théorie n'y dit rien.
+
+**Couvert**, à 10 m : hauteur `h` (90e centile) et fraction couverte `fc` dans un rayon de 25 m, comptées sur le MNH à 1 m
+(natif 0,5 m). `PAI_été = −ln(1 − fc) / 0,5`, au plus 5 ; `PAI_hiver` = 0,25 × (feuillus), 1 × (résineux),
+0,625 × (mixtes et « ouverts » boisés). Profil sous couvert de Massman et al. (2017), raccordé au profil
+logarithmique ouvert (0,48) pour `fc` entre 0,1 et 0,5, plancher 0,03. Puis relaxation dans le sens du vent : longueur
+`2·Lc` en forêt (`Lc = h / (0,2·PAI)`, 20 à 200 m), `4·h_amont` en terrain ouvert.
+
+**Saison :** les cartes d'hiver et d'été sont mélangées à la date (moyenne géométrique, feuilles en avril et en novembre comme pour le soleil).
+
+Mesuré sur la zone pilote : relief de 0,25 à 1,37 (1er et 99e centiles), déviation médiane 1°, 95e centile 7,5°.
+Interpoler entre deux directions coûte moins de 0,02 sur chaque facteur (95e centile). Avec 8 m/s à 100 m, vent
+d'ouest, médiane avant la face : feuillus 1,0 m/s en hiver et 0,3 en été, résineux 0,3, terrain ouvert 3,4.
 
 ## Calcul sur la grille
 
@@ -113,16 +144,6 @@ par run et 135 Mo par état. Sur la zone pilote : 35 s.
 - Le graphique « Ce qui gêne » affiche `1 − sec_film`, `1 − sec_interne` et `1 − sec_cond`. L'API et `evaluation.csv` gardent les parts sèches (1 = sec).
 - Point : la simulation est refaite à la demande (1 à 3 s) pour donner toutes les composantes.
 - Import d'un GRIB par l'interface : 500 Mo au plus, puis recalcul des cartes.
-
-### Utiliser le vent à 100 m dans le modèle
-
-Il est archivé, mis en série et interpolé au point comme les autres champs : `met["u100"]` et
-`met["v100"]` sont déjà disponibles dans `simulation.forcer`, et `air_u100`, `air_v100` dans la sortie de
-`simuler_point`. Rien ne les lit encore. Pour s'en servir :
-
-1. décider quoi faire quand ils valent NaN (champ facultatif : runs anciens, Open-Meteo en retard) ;
-2. les ajouter à l'empreinte météo (`_empreintes_jours` dans `bleau/grille.py`), sinon un état calculé
-   sans eux serait réutilisé, et augmenter `VERSION`.
 
 ## Conventions
 

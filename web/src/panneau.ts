@@ -5,6 +5,14 @@ export const NOMS: Record<string, string> = { dessus: "Dessus", nord: "Nord", es
 const TEINTES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"];
 const VENTS = ["nord", "nord-est", "est", "sud-est", "sud", "sud-ouest", "ouest", "nord-ouest"];
 const origine = (a: N) => (a == null ? "–" : VENTS[Math.round(a / 45) % 8]);
+const de = (a: N) => (/^[eo]/.test(origine(a)) ? "de l'" : "du ") + origine(a);
+/** Effet du relief en mots : accélération, abri, déviation. */
+function relief(f: N, avant: N, apres: N): string {
+  if (f == null || avant == null || apres == null) return "";
+  const ecart = Math.round(((apres - avant + 540) % 360) - 180);
+  return (f > 1.05 ? "vent accéléré" : f < 0.6 ? "abrité" : f < 0.95 ? "vent freiné" : "sans effet notable")
+    + (Math.abs(ecart) >= 5 ? `, dévié de ${Math.abs(ecart)}° : vient ${de(apres)}` : "");
+}
 const pc = (v: N | undefined) => (v == null ? "–" : `${Math.round(v * 100)} %`);
 
 function etatFace(p: Point, k: number, f: number): string {
@@ -67,11 +75,9 @@ export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>)
     <div id="graphes-score"></div>
     <h3>Pourquoi ce vent</h3>
     <table class="vent"><tbody>
-      <tr><td>Vent AROME à 10 m<small>vient ${/^[eo]/.test(origine(v.origine[k])) ? "de l'" : "du "}${origine(v.origine[k])}</small></td><td>${nb(v.arome[k])} m/s</td></tr>
-      ${facteur("Hauteur du bloc", v.f_reduction, "de 10 m au niveau du rocher")}
-      ${facteur("Couvert sur place", v.f_local[k], `${pc(t.couvert_local)} de couvert à 20 m`)}
-      ${facteur("Couvert en amont", v.f_amont[k], "100 m du côté d'où vient le vent")}
-      ${facteur("Relief en amont", v.f_relief[k], "versant abrité ou non")}
+      <tr><td>Vent AROME à 100 m<small>vient ${de(v.origine[k])}</small></td><td>${nb(v.arome[k])} m/s</td></tr>
+      ${facteur("Relief", v.f_relief[k], relief(v.f_relief[k], v.origine[k], v.origine_locale[k]))}
+      ${facteur("Arbres et hauteur", v.f_couvert[k], "de 100 m au niveau du bloc ; 0,48 en terrain ouvert")}
       ${facteur(`Face ${NOMS[p.faces[f]].toLowerCase()}`, q.f_face[k][f], "au vent 1, de côté 0,8, sous le vent 0,5")}
       <tr class="total"><td>Vent sur la face<small>jamais moins de 0,2 m/s</small></td><td>${nb(q.vent[k][f])} m/s</td></tr>
     </tbody></table>
@@ -110,7 +116,7 @@ export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>)
   ajouter("#graphes-score", "Température de surface par face", "°C", [
     ...parFace("Ts"), { nom: "Point de rosée", couleur: "#191919", valeurs: p.meteo.rosee, tirets: true }]);
   ajouter("#graphes-vent", `Vent, face ${nomFace}`, "m/s", [
-    { nom: "AROME à 10 m", couleur: "#666666", valeurs: v.arome, tirets: true },
+    { nom: "AROME à 100 m", couleur: "#666666", valeurs: v.arome, tirets: true },
     { nom: "Sur la face", couleur: TEINTES[0], valeurs: col("vent") }], { min: 0 });
   ajouter("#graphes-meteo", "Pluie à découvert", "mm/h", [{ nom: "Pluie", couleur: TEINTES[0], valeurs: p.meteo.pluie }], { min: 0 });
   ajouter("#graphes-meteo", `Soleil, face ${nomFace}`, "W/m²", [

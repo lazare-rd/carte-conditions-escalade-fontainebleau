@@ -59,6 +59,11 @@ terrain:
   seuil_arbre: 3.0       # m, hauteur MNH au-delà de laquelle un pixel est couvert
   rayon_local: 20        # m
   rayon_amont: 100       # m
+  # Sources du vent (voir `vent`), gardées dans sources_vent.npz
+  couche_vol: IGNF_LIDAR-HD_METADONNEE:metadata      # dates du vol LiDAR
+  resolution_vent: 10    # m
+  marge_vent: 500        # m de forêt lus autour de la zone, pour que le vent s'y ajuste avant d'entrer
+  rayon_canopee: 25      # m, hauteur et fraction couverte
 
 # --- Paramètres physiques -----------------------------------------------------
 # Wmax et D sont ajustés sur la seule contrainte de terrain « 1 à 2 h au soleil et
@@ -83,17 +88,44 @@ foret:
   plein_soleil: 600      # W/m², rayonnement du refroidissement maximal
   humidification: 0.3    # part x F retirée au déficit de vapeur de l'air
 
+# Vent sur une face = AROME à 100 m x relief x couvert x face. `relief`, `couvert` et `directions`
+# servent à des couches calculées d'avance : après un changement, lancez `vent`, puis `calculer`.
 vent:
-  reduction: 0.7         # 10 m en terrain dégagé -> hauteur d'un bloc
-  k_local: 1.2           # exp(-k * couvert_local)
-  k_amont: 0.8           # exp(-k * couvert_amont)
-  relief_angle: 20       # degrés d'horizon amont qui annuleraient le vent
-  relief_min: 0.4
   u_min: 0.2             # m/s, plancher au niveau de la face
   face_au_vent: 1.0
   face_cote: 0.8
   face_sous_vent: 0.5
   face_dessus: 1.0
+  directions: 24         # une carte tous les 15°, interpolation entre deux
+  relief:
+    lissage: 15          # m, écart-type de la gaussienne qui retire les blocs
+    amplitude: 2.0       # gain théorique 2H/L sur une crête
+    lin_min: 0.5         # bornes de la théorie linéaire, valable en pente modérée seulement
+    lin_max: 1.6
+    deviation_max: 45    # degrés
+    sx_min: 20           # m, recherche de la crête qui abrite
+    sx_max: 300
+    secteur: 15          # degrés de part et d'autre du vent
+    # Abri : seuils et valeur sont des hypothèses à caler, pas des valeurs publiées.
+    debut_foret: 4       # degrés
+    plein_foret: 10
+    debut_ouvert: 8
+    plein_ouvert: 17
+    abri: 0.25
+  couvert:
+    hauteur: 1.5         # m, milieu d'un bloc
+    reference: 100       # m, niveau du vent AROME utilisé
+    z0_sol: 0.03         # m, rugosité en terrain ouvert
+    hauteur_min: 3.0     # m, en dessous : terrain ouvert
+    extinction: 0.5      # PAI été = -ln(1 - fraction couverte) / extinction (approximatif)
+    pai_max: 5.0
+    hiver_feuillu: 0.25  # part du PAI d'été des feuillus sans feuilles ; feuillage comme pour le soleil
+    fc_debut: 0.1        # fraction couverte où commence, puis domine, le profil de forêt
+    fc_plein: 0.5
+    plancher: 0.03
+    cd: 0.2
+    lc_min: 20           # m, bornes de Lc = h / (cd x PAI)
+    lc_max: 200
 
 pluie:
   interception: 1.0            # mm par unité de couvert

@@ -60,7 +60,7 @@ def main(argv=None):
     k.add_argument("--tout", action="store_true", help="ignore les états sauvegardés")
     s.add_parser("servir", help="lance l'application sur http://127.0.0.1")
     s.add_parser("evaluer", help="compare les scores V0 et V1 aux observations de terrain")
-    s.add_parser("vent", help="cartes du vent local, vents d'ouest et de nord-est")
+    s.add_parser("vent", help="recalcule le vent local après un changement de réglage, avec une image")
     s.add_parser("sechage", help="durées de séchage selon le vent, et sensibilité aux paramètres")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
@@ -127,7 +127,9 @@ def main(argv=None):
                 df.to_csv(f, index=False)
                 print(f"Détail : {f}")
         elif a.cmd == "vent":
+            from . import vent
             from .apercu import carte_vent
+            vent.construire(cfg, zone)
             print(carte_vent(cfg, zone)[0])
         elif a.cmd == "sechage":
             from . import apercu

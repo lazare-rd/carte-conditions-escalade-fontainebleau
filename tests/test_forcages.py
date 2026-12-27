@@ -12,36 +12,57 @@ P, S = rocher.parametres(CFG), rocher.parametres_score(CFG)
 DESSUS, NORD, EST, SUD, OUEST = range(5)
 
 
-def lieu(local=0.0, amont=0.0, horizon=0.0, type_=terrain.OUVERT):
-    h = np.broadcast_to(np.asarray(horizon, float).reshape(-1, 1), (36, 1)).copy()
-    return {"couvert_local": np.array([local]), "couvert_amont": np.broadcast_to(
-        np.asarray(amont, float).reshape(-1, 1), (8, 1)).copy(), "horizon": h,
-        "svf": terrain.ciel_visible(h), "type": np.array([type_]), "altitude": np.array([100.0])}
+OUVERT = np.log(50) / np.log(100 / 0.03)             # vent à 1,5 m / vent à 100 m sans arbres
+HIVER, ETE = "2026-01-15", "2026-07-15"
 
 
-def vent_de(origine, force=5.0, l=None):
+def lieu(local=0.0, amont=0.0, horizon=0.0, type_=terrain.OUVERT, relief=1.0, deviation=0.0, hiver=OUVERT, ete=OUVERT):
+    bandes = lambda v, n: np.broadcast_to(np.asarray(v, float).reshape(-1, 1), (n, 1)).copy()
+    h = bandes(horizon, 36)
+    return {"couvert_local": np.array([local]), "couvert_amont": bandes(amont, 8), "horizon": h,
+            "svf": terrain.ciel_visible(h), "type": np.array([type_]), "altitude": np.array([100.0]),
+            "f_relief": bandes(relief, 24), "deviation": bandes(deviation, 24),
+            "couvert_hiver": bandes(hiver, 24), "couvert_ete": bandes(ete, 24)}
+
+
+def vent_de(origine, force=5.0, l=None, date=HIVER):
     a = np.radians(origine)
-    return fo.vent(np.array([-force * np.sin(a)]), np.array([-force * np.cos(a)]), l or lieu(), CFG)
+    return fo.vent(np.array([-force * np.sin(a)]), np.array([-force * np.cos(a)]), l or lieu(), date, CFG)
 
 
 # --- Vent ---
 
 def test_vent_d_ouest_expose_la_face_ouest():
-    v = fo.vent(np.array([5.0]), np.array([0.0]), lieu(), CFG)       # u > 0 : vient de l'ouest
+    v = fo.vent(np.array([5.0]), np.array([0.0]), lieu(), HIVER, CFG)       # u > 0 : vient de l'ouest
     assert v["origine"][0] == pytest.approx(270)
     u = v["u_loc"][:, 0]
-    assert u[OUEST] == u.max() == pytest.approx(3.5) and u[EST] == pytest.approx(1.75)
-    assert u[NORD] == u[SUD] == pytest.approx(2.8)
+    assert u[OUEST] == u.max() == pytest.approx(5 * OUVERT) and u[EST] == pytest.approx(2.5 * OUVERT)
+    assert u[NORD] == u[SUD] == pytest.approx(4 * OUVERT)
 
 
-def test_couvert_et_relief_pris_du_cote_du_vent():
-    amont = np.zeros(8)
-    amont[6] = 1                                                    # forêt à l'ouest
-    l = lieu(amont=amont, horizon=np.where(np.arange(36) == 27, 10.0, 0.0))
+def test_relief_et_couvert_pris_du_cote_du_vent():
+    a_l_ouest = np.arange(24) == 18
+    l = lieu(relief=np.where(a_l_ouest, 1.6, 1), hiver=np.where(a_l_ouest, 0.1, OUVERT))
     ouest, est = vent_de(270, l=l), vent_de(90, l=l)
-    assert ouest["f_amont"][0] == pytest.approx(np.exp(-0.8)) and est["f_amont"][0] == 1
-    assert ouest["f_relief"][0] == pytest.approx(0.5) and est["f_relief"][0] == 1
-    assert vent_de(247.5, l=l)["f_amont"][0] == pytest.approx(np.exp(-0.4))
+    assert ouest["f_relief"][0] == pytest.approx(1.6) and est["f_relief"][0] == 1
+    assert ouest["f_couvert"][0] == pytest.approx(0.1) and est["f_couvert"][0] == pytest.approx(OUVERT)
+    assert vent_de(262.5, l=l)["f_relief"][0] == pytest.approx(1.3)          # à mi-chemin de deux cartes
+
+
+def test_vent_selon_la_saison():
+    l = lieu(hiver=0.2, ete=0.05)
+    f = lambda d: vent_de(270, l=l, date=d)["f_couvert"][0]
+    assert f(HIVER) == pytest.approx(0.2) and f(ETE) == pytest.approx(0.05)
+    assert f("2026-04-16") == pytest.approx(0.1) == f("2026-11-16")          # moyenne géométrique
+
+
+def test_deviation_change_la_face_exposee():
+    v = vent_de(270, l=lieu(deviation=40.0))                                  # vient de 310° sur place
+    assert v["origine"][0] == pytest.approx(270) and v["origine_locale"][0] == pytest.approx(310)
+    u = v["u_loc"][:, 0]
+    assert u[NORD] > u[SUD] and u[OUEST] > u[NORD]
+    p = fo.pluie_faces(np.array([2.0]), v, CFG)[:, 0]
+    assert p[NORD] > p[SUD] == pytest.approx(0.4)
 
 
 def test_vent_continu_et_plancher():
@@ -126,7 +147,7 @@ def test_interception_conserve_l_eau():
 def test_pluie_battante():
     p = fo.pluie_faces(np.array([2.0]), vent_de(270), CFG)[:, 0]
     assert p[DESSUS] == 2 and p[EST] == pytest.approx(0.4) == p[NORD]
-    assert p[OUEST] == pytest.approx(0.222 * 3.5 * 2**0.88 + 0.4)
+    assert p[OUEST] == pytest.approx(0.222 * 5 * OUVERT * 2**0.88 + 0.4)
 
 
 # --- Chaîne complète sur un point ---
@@ -136,7 +157,7 @@ def _serie(n=48, pluie_h=(3, 4), t=6.0, hr=75.0):
     lat, lon = np.array([48.3, 48.5]), np.array([2.5, 2.8])
     f = lambda v: (("heure", "lat", "lon"), np.broadcast_to(np.asarray(v, float).reshape(-1, 1, 1), (n, 2, 2)).copy())
     h = heures.hour.values
-    return xr.Dataset({"t2m": f(t), "hr": f(hr), "u10": f(6.0), "v10": f(0.0), "u100": f(0.0), "v100": f(9.0),
+    return xr.Dataset({"t2m": f(t), "hr": f(hr), "u10": f(6.0), "v10": f(0.0), "u100": f(10.0), "v100": f(0.0),
                        "pluie": f(np.isin(np.arange(n), pluie_h) * 3.0),
                        "ssrd": f(np.clip(350 * np.sin((h - 7) / 10 * np.pi), 0, None)), "strd": f(280.0),
                        "alt": (("lat", "lon"), np.full((2, 2), 100.0))},
@@ -170,13 +191,20 @@ def test_point_hors_zone_et_serie_trouee():
         simulation.simuler_point(CFG, s, c, 48.42, 2.62)
 
 
-def test_vent_100m_facultatif_et_sans_effet_sur_le_score():
+def test_calcul_arrete_sans_vent_a_100m():
+    s = _serie()
+    s["v100"][20] = np.nan
+    with pytest.raises(ValueError, match="100 m absent.*telecharger"):
+        simulation.simuler_point(CFG, s, _couches(lieu()), 48.42, 2.62)
+
+
+def test_score_depend_du_vent_a_100m():
     s, c = _serie(), _couches(lieu())
-    avec = simulation.simuler_point(CFG, s, c, 48.42, 2.62)
-    np.testing.assert_allclose(avec.air_v100, 9)
-    s["u100"][:], s["v100"][:] = np.nan, np.nan
-    sans = simulation.simuler_point(CFG, s, c, 48.42, 2.62)
-    np.testing.assert_array_equal(avec.score, sans.score)
+    fort = simulation.simuler_point(CFG, s, c, 48.42, 2.62)
+    s["u100"][:] = 1.0
+    faible = simulation.simuler_point(CFG, s, c, 48.42, 2.62)
+    assert float(fort.score_min.mean()) > float(faible.score_min.mean())
+    np.testing.assert_array_equal(fort.score_v0, faible.score_v0)             # V0 garde le vent à 10 m
 
 
 def test_air_sous_les_arbres():

@@ -2,6 +2,7 @@
 
 Sources IGN (Licence Ouverte 2.0), demandées au serveur à la résolution utile :
 LiDAR HD MNT (5 m) et MNH (1 m) en WMS-Raster, BD Forêt V2 en WFS.
+Les couches du vent (voir vent.py) sont calculées à la fin, sur toute la zone.
 Le calcul avance tuile par tuile ; une tuile faite n'est pas refaite après une coupure.
 Les rasters sources restent en mémoire et ne sont jamais conservés.
 """
@@ -27,10 +28,13 @@ from rasterio.io import MemoryFile
 from rasterio.transform import from_origin
 from scipy.ndimage import binary_dilation, distance_transform_edt
 
+from . import vent
+
 log = logging.getLogger("bleau")
 OUVERT, FEUILLU, RESINEUX, MIXTE = 0, 1, 2, 3
 TYPES = {OUVERT: "ouvert", FEUILLU: "feuillu", RESINEUX: "résineux", MIXTE: "mixte"}
-COUCHES = ("altitude", "horizon", "svf", "couvert_local", "couvert_amont", "type")
+DE_TUILE = ("altitude", "horizon", "svf", "couvert_local", "couvert_amont", "type")
+COUCHES = (*DE_TUILE, *vent.COUCHES)
 
 
 class ErreurTerrain(RuntimeError):
@@ -64,9 +68,10 @@ def tuiles(e, cote):
 def estimer(cfg, zone) -> dict:
     t, e = cfg["terrain"], emprise(cfg, zone)
     m, r = t["portee_horizon"], t["rayon_amont"]
+    bord = lambda tu: _avec_marge(tu, e, t["marge_vent"])
     mnt = (e[2] - e[0] + 2 * m) * (e[3] - e[1] + 2 * m) / t["resolution_mnt"] ** 2 * 4
     liste = tuiles(e, t["tuile"])
-    mnh = sum((x1 - x0 + 2 * r) * (y1 - y0 + 2 * r) for x0, y0, x1, y1 in liste)
+    mnh = sum((x1 - x0 + 2 * r) * (y1 - y0 + 2 * r) for x0, y0, x1, y1 in map(bord, liste))
     return {"tuiles": len(liste), "km2": (e[2] - e[0]) * (e[3] - e[1]) / 1e6,
             "mo": (mnt + mnh / t["resolution_mnh"] ** 2 * 4) / 1e6}
 
@@ -128,6 +133,38 @@ def lire_type(cfg, e, res) -> np.ndarray:
         return np.zeros(forme, "uint8")
     return rasterize(formes, forme, transform=from_origin(e[0], e[3], res, res),
                      fill=OUVERT, dtype="uint8")
+
+
+def dates_vol(cfg, e) -> dict:
+    """{(début, fin): nombre de dalles LiDAR HD de l'emprise} ; vide si le service ne répond pas."""
+    t, dates = cfg["terrain"], {}
+    try:
+        j = _get(t["wfs"], {
+            "SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature", "TYPENAMES": t["couche_vol"],
+            "OUTPUTFORMAT": "application/json", "SRSNAME": f"EPSG:{t['crs']}", "COUNT": 5000,
+            "PROPERTYNAME": "date_debut_acquisition,date_fin_acquisition",
+            "BBOX": ",".join(map(str, e)) + f",EPSG:{t['crs']}"}).json()
+        for f in j["features"]:
+            d = tuple((f["properties"].get(f"date_{b}_acquisition") or "")[:10] for b in ("debut", "fin"))
+            if all(d):
+                dates[d] = dates.get(d, 0) + 1
+    except (ErreurTerrain, ValueError, KeyError) as err:
+        log.warning("Dates du vol LiDAR illisibles : %s", err)
+    return dates
+
+
+def signaler_vol(dates) -> str:
+    """Message sur la saison du vol : sans feuilles, le couvert des feuillus peut être sous-estimé."""
+    from .forcages import feuillage
+    if not dates:
+        return "Dates du vol LiDAR inconnues : couvert des feuillus peut-être sous-estimé (vol sans feuilles ?)"
+    n = sum(dates.values())
+    nus = sum(k for (a, b), k in dates.items() if min(feuillage(a), feuillage(b)) < 0.5)
+    periode = f"du {min(a for a, _ in dates)} au {max(b for _, b in dates)}"
+    if not nus:
+        return f"Vol LiDAR {periode}, en feuilles"
+    return (f"Vol LiDAR {periode}, sans feuilles pour {nus} dalles sur {n} : "
+            "le couvert des feuillus, donc leur frein sur le vent, peut être sous-estimé")
 
 
 # --- Calculs ------------------------------------------------------------------
@@ -201,6 +238,52 @@ def calcul_couvert(arbre, valide, res, lig, col, r_local, r_amont):
     return local, amont
 
 
+@njit(parallel=True, cache=True)
+def calcul_canopee(mnh, res, k0, ny, nx, cote, rayon, seuil):
+    """Couvert autour de cellules de `cote` pixels : (h, fc, fc_pixel).
+
+    h : 90e centile des hauteurs au-dessus du seuil dans le rayon (0 sans arbre) ; fc : fraction au-dessus
+    du seuil dans le même rayon ; fc_pixel : dans la cellule seule. k0 : marge du MNH, en pixels. Les
+    fractions sont comptées sur les pixels du MNH, avant toute agrégation ; NaN sans donnée.
+    """
+    h, fc = np.full((ny, nx), np.nan, np.float32), np.full((ny, nx), np.nan, np.float32)
+    pix = np.full((ny, nx), np.nan, np.float32)
+    k, fin = int(np.ceil(rayon / res)), 0.1                          # classes de 10 cm
+    for i in prange(ny):
+        histo = np.zeros(600, np.int64)
+        for j in range(nx):
+            histo[:] = 0
+            ci, cj = k0 + (i + 0.5) * cote - 0.5, k0 + (j + 0.5) * cote - 0.5
+            tot = arbres = tot_p = arbres_p = 0
+            for a in range(max(0, int(ci) - k), min(mnh.shape[0], int(ci) + k + 2)):
+                for b in range(max(0, int(cj) - k), min(mnh.shape[1], int(cj) + k + 2)):
+                    v = mnh[a, b]
+                    if np.isnan(v):
+                        continue
+                    arbre = v > seuil
+                    if abs(a - ci) * 2 < cote and abs(b - cj) * 2 < cote:
+                        tot_p += 1
+                        arbres_p += arbre
+                    if ((a - ci) ** 2 + (b - cj) ** 2) * res * res > rayon * rayon:
+                        continue
+                    tot += 1
+                    if arbre:
+                        arbres += 1
+                        histo[min(int(v / fin), 599)] += 1
+            if tot_p:
+                pix[i, j] = arbres_p / tot_p
+            if not tot:
+                continue
+            fc[i, j], h[i, j] = arbres / tot, 0
+            if arbres:
+                cumul, m = 0, -1
+                while cumul < 0.9 * arbres:
+                    m += 1
+                    cumul += histo[m]
+                h[i, j] = (m + 0.5) * fin
+    return h, fc, pix
+
+
 def _centres(e, res, e_src, res_src):
     """Centres des pixels de sortie de e, en pixels du raster source."""
     x = np.arange(e[0] + res / 2, e[2], res)
@@ -212,6 +295,23 @@ def _centres(e, res, e_src, res_src):
 
 def _elargir(e, m):
     return e[0] - m, e[1] - m, e[2] + m, e[3] + m
+
+
+def _avec_marge(tu, e, m):
+    """La tuile, étendue de m du côté où elle touche le bord de l'emprise."""
+    return (tu[0] - m * (tu[0] == e[0]), tu[1] - m * (tu[1] == e[1]),
+            tu[2] + m * (tu[2] == e[2]), tu[3] + m * (tu[3] == e[3]))
+
+
+def ecrire_tif(chemin, a, e, cfg, res, parametres):
+    """GeoTIFF (bandes, ny, nx), écriture atomique."""
+    tmp = chemin.with_suffix(".tmp.tif")
+    with rasterio.open(tmp, "w", driver="GTiff", width=a.shape[2], height=a.shape[1], count=a.shape[0],
+                       dtype=a.dtype, crs=f"EPSG:{cfg['terrain']['crs']}", compress="deflate",
+                       transform=from_origin(e[0], e[3], res, res)) as d:
+        d.write(a)
+        d.update_tags(source="IGN LiDAR HD et BD Forêt V2, Licence Ouverte 2.0", parametres=parametres)
+    os.replace(tmp, chemin)
 
 
 # --- Chaîne -------------------------------------------------------------------
@@ -273,14 +373,15 @@ def construire(cfg, zone="pilote") -> Path:
     mnt = _charger_mnt(cfg, e, travail)
     e_mnt = _elargir(e, t["portee_horizon"])
     liste = tuiles(e, t["tuile"])
-    fait = 0
+    fait, res_v, marge_v = 0, t["resolution_vent"], t["marge_vent"]
 
     def sources(tu):
         f = travail / f"tuile_{tu[0]}_{tu[1]}.npz"
         if f.exists():
             return tu, f, None, None
-        e_mnh = _elargir(tu, t["rayon_amont"])
-        return tu, f, lire_raster(cfg, t["couche_mnh"], e_mnh, t["resolution_mnh"]), lire_type(cfg, tu, res)
+        large = _avec_marge(tu, e, marge_v)
+        return (tu, f, lire_raster(cfg, t["couche_mnh"], _elargir(large, t["rayon_amont"]), t["resolution_mnh"]),
+                lire_type(cfg, large, res))
 
     def recues(ex):
         """Tuiles reçues, avec 8 demandes en vol au plus : le serveur est lent, la mémoire reste bornée."""
@@ -305,18 +406,25 @@ def construire(cfg, zone="pilote") -> Path:
             hor = calcul_horizon(mnt, float(t["resolution_mnt"]), lig, col,
                                  alt.ravel().astype("float64") + t["hauteur_oeil"], t["azimuts"],
                                  float(t["depart_horizon"]), float(t["portee_horizon"]))
-            e_mnh = _elargir(tu, t["rayon_amont"])
+            large = _avec_marge(tu, e, marge_v)
+            e_mnh = _elargir(large, t["rayon_amont"])
             lig, col, _ = _centres(tu, res, e_mnh, t["resolution_mnh"])
             local, amont = calcul_couvert(np.nan_to_num(mnh) > t["seuil_arbre"], ~np.isnan(mnh),
                                           float(t["resolution_mnh"]), lig, col,
                                           float(t["rayon_local"]), float(t["rayon_amont"]))
-            _enregistrer(f, altitude=alt, horizon=hor.reshape(-1, *forme),
+            h, fc, pix = calcul_canopee(
+                mnh, float(t["resolution_mnh"]), round(t["rayon_amont"] / t["resolution_mnh"]),
+                round((large[3] - large[1]) / res_v), round((large[2] - large[0]) / res_v),
+                round(res_v / t["resolution_mnh"]), float(t["rayon_canopee"]), t["seuil_arbre"])
+            i, j = round((large[3] - tu[3]) / res), round((tu[0] - large[0]) / res)
+            _enregistrer(f, v_h=h, v_fc=fc, v_fc_pixel=pix, v_type=typ, altitude=alt, horizon=hor.reshape(-1, *forme),
                          svf=ciel_visible(hor).reshape(forme), couvert_local=local.reshape(forme),
-                         couvert_amont=amont.reshape(8, *forme), type=typ)
+                         couvert_amont=amont.reshape(8, *forme),
+                         type=typ[i:i + forme[0], j:j + forme[1]])
             log.info("Tuile %d/%d (%s)", fait, len(liste), f.stem)
 
     ny, nx = round((e[3] - e[1]) / res), round((e[2] - e[0]) / res)
-    for nom in COUCHES:
+    for nom in DE_TUILE:
         tout = None
         for tu in liste:
             a = np.atleast_3d(np.load(travail / f"tuile_{tu[0]}_{tu[1]}.npz")[nom])
@@ -332,15 +440,39 @@ def construire(cfg, zone="pilote") -> Path:
             raise ErreurTerrain(f"{nom} : valeurs absentes sur {manque:.1%} de la zone")
         if manque:
             log.warning("%s absent sur %.1f %% de la zone : rien n'y sera calculé", nom, 100 * manque)
-        tmp = dossier / f"{nom}.tmp.tif"
-        with rasterio.open(tmp, "w", driver="GTiff", width=nx, height=ny, count=tout.shape[0],
-                           dtype=tout.dtype, crs=f"EPSG:{t['crs']}", compress="deflate",
-                           transform=from_origin(e[0], e[3], res, res)) as d:
-            d.write(tout)
-            d.update_tags(source="IGN LiDAR HD et BD Forêt V2, Licence Ouverte 2.0", parametres=cle)
-        os.replace(tmp, dossier / f"{nom}.tif")
+        ecrire_tif(dossier / f"{nom}.tif", tout, e, cfg, res, cle)
+
+    _sources_vent(cfg, e, dossier, travail, mnt, liste)
+    vent.construire(cfg, zone)
+    message = signaler_vol(dates_vol(cfg, e))
+    log.warning(message)
+    (dossier / "vol_lidar.txt").write_text(message + "\n", encoding="utf-8")
     shutil.rmtree(travail)
     return dossier
+
+
+def _sources_vent(cfg, e, dossier, travail, mnt, liste):
+    """Assemble à 10 m ce dont le vent a besoin, avec une marge, et le garde pour pouvoir changer les réglages."""
+    t = cfg["terrain"]
+    r, m = t["resolution_vent"], t["marge_vent"]
+    large = _elargir(e, m)
+    forme = round((large[3] - large[1]) / r), round((large[2] - large[0]) / r)
+    src = {n: np.full(forme, np.nan, "float32") for n in ("h", "fc", "fc_pixel")}
+    src["type"] = np.zeros(forme, "uint8")
+    for tu in liste:
+        g = _avec_marge(tu, e, m)
+        i, j = round((large[3] - g[3]) / r), round((g[0] - large[0]) / r)
+        with np.load(travail / f"tuile_{tu[0]}_{tu[1]}.npz") as d:
+            for n in ("h", "fc", "fc_pixel"):
+                a = d[f"v_{n}"].round(3)
+                src[n][i:i + a.shape[0], j:j + a.shape[1]] = a
+            # Type : pixel de 25 m qui contient le centre de chaque cellule.
+            l, c = (((np.arange(k) + 0.5) * r // t["resolution"]).astype(int) for k in a.shape)
+            src["type"][i:i + a.shape[0], j:j + a.shape[1]] = d["v_type"][l[:, None], c]
+    q = round(r / t["resolution_mnt"])
+    z = mnt.reshape(mnt.shape[0] // q, q, mnt.shape[1] // q, q).mean((1, 3)).round(2)
+    _enregistrer(dossier / vent.SOURCES, z=z, res=r, marge_z=t["portee_horizon"], marge_couvert=m,
+                 emprise=np.array(e), **src)
 
 
 def couvert_connu(couches) -> np.ndarray:
@@ -356,6 +488,10 @@ def charger(cfg, zone="pilote") -> dict:
             raise ErreurTerrain(f"Couche absente : {f}. Lancez `python -m bleau.cli terrain`")
         with rasterio.open(f) as d:
             a = d.read()
+            if nom in vent.COUCHES:
+                if d.tags().get("parametres") != vent.cle(cfg):
+                    raise ErreurTerrain("Réglages du vent modifiés : lancez `python -m bleau.cli vent`")
+                a = a.astype("float16")                          # 4 x 24 bandes : moitié moins de mémoire
             r[nom] = a if a.shape[0] > 1 else a[0]
             r["transform"], r["emprise"] = d.transform, tuple(d.bounds)
     return r
