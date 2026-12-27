@@ -1,6 +1,6 @@
 export type N = number | null;
 export type ParFace = Record<
-  "Ts" | "W" | "M" | "sec_film" | "sec_interne" | "sec_cond" | "soleil" | "vent" |
+  "Ts" | "W" | "sec_film" | "sec_cond" | "soleil" | "vent" |
   "f_face" | "pluie" | "score" | "score_max" | "sechage", N[][]>;
 
 export interface Couche {

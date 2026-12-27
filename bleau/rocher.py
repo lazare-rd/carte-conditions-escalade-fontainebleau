@@ -1,6 +1,11 @@
 """Modèle d'eau et de température d'une face de rocher (compilé par numba).
 
-États par face : Ts (surface, °C), Td (profondeur, °C), W (film, mm), M (eau interne, mm).
+Temps de séchage = W / E, avec E = (rho_roche - rho_air) / r_air et r_air = rho_cp / (h0 + h1 * vent).
+Le vent agit deux fois : il évacue la vapeur et ramène la roche vers la température de l'air.
+Toute l'eau est en surface. Ce que le grès absorbe dépend trop de sa nature : ce n'est pas modélisé,
+et la résistance de la roche à la vapeur est donc nulle tant qu'il reste de l'eau.
+
+États par face : Ts (surface, °C), Td (profondeur, °C), W (eau en surface, mm).
 1 mm d'eau = 1 kg/m².
 """
 from __future__ import annotations
@@ -17,10 +22,6 @@ RV = 461.5
 
 class Rocher(NamedTuple):
     Wmax: float
-    Mmax: float
-    k_inf: float
-    D: float
-    profondeur: float
     albedo: float
     eps: float
     C1: float
@@ -34,7 +35,6 @@ class Rocher(NamedTuple):
 
 class Score(NamedTuple):
     film_mm: float
-    front_m: float
     marge_rosee: float
     rosee_sec: float
     rosee_motif: float
@@ -58,31 +58,20 @@ def es_pa(t):
 
 
 @njit(cache=True)
-def pas(Ts, Td, W, M, sw, lw, t_air, ea_pa, u, pluie, dt, p):
+def pas(Ts, Td, W, sw, lw, t_air, ea_pa, u, pluie, dt, p):
     """Avance d'un pas dt (s). pluie en mm/h, flux en W/m², ea en Pa.
 
-    Retourne Ts, Td, W, M, E (kg/m²/s, négatif = condensation), ruissellement (mm).
+    Retourne Ts, Td, W, E (kg/m²/s, négatif = condensation), ruissellement (mm).
     """
-    entree = pluie * dt / 3600
-    W += entree
-    inf = min(W, p.k_inf * dt / 3600, p.Mmax - M)
-    W -= inf
-    M += inf
+    W += pluie * dt / 3600
 
     h = p.h0 + p.h1 * u
     g = h / p.rho_cp
-    dr = es_pa(Ts) / (RV * (Ts + ZERO_K)) - ea_pa / (RV * (t_air + ZERO_K))
-    if W > 0 or dr < 0:
-        E = g * dr
+    E = g * (es_pa(Ts) / (RV * (Ts + ZERO_K)) - ea_pa / (RV * (t_air + ZERO_K)))
+    if E * dt < W:
+        W -= E * dt                             # E < 0 : la condensation mouille la roche
     else:
-        E = dr / (1 / g + p.profondeur * (1 - M / p.Mmax) / p.D)
-    E = min(E, (W + M) / dt)                    # jamais plus que l'eau disponible
-    x = E * dt
-    if x <= W:
-        W -= x                                  # x < 0 : la condensation alimente le film
-    else:
-        M = max(0.0, M - (x - W))
-        W = 0.0
+        E, W = W / dt, 0.0                      # jamais plus que l'eau disponible
     ruis = max(0.0, W - p.Wmax)
     W = min(W, p.Wmax)
 
@@ -94,48 +83,47 @@ def pas(Ts, Td, W, M, sw, lw, t_air, ea_pa, u, pluie, dt, p):
     c1, c2 = a1 + lin + h + p.K, a2 + p.K
     ts = (b1 * c2 + p.K * a2 * Td) / (c1 * c2 - p.K * p.K)
     td = (a2 * Td + p.K * ts) / c2
-    return ts, td, W, M, E, ruis
+    return ts, td, W, E, ruis
 
 
 @njit(cache=True)
-def composantes(Ts, W, M, ea_pa, p, s):
-    """sec_film, sec_interne, sec_cond."""
+def composantes(Ts, W, ea_pa, s):
+    """sec_film, sec_cond."""
     borne = lambda x: min(1.0, max(0.0, x))
-    d = p.profondeur * (1 - M / p.Mmax)
     x = np.log(max(ea_pa, 1.0) / 610.8)
     rosee = 237.3 * x / (17.27 - x)
-    return borne(1 - W / s.film_mm), borne(d / s.front_m), borne((Ts - rosee) / s.marge_rosee)
+    return borne(1 - W / s.film_mm), borne((Ts - rosee) / s.marge_rosee)
 
 
 @njit(cache=True)
-def est_sec(a, b, c, s, seuil):
+def est_sec(a, c, s, seuil):
     """Face sèche ; c est la composante sec_cond, ramenée à un écart au point de rosée."""
-    return min(a, b) > seuil and c * s.marge_rosee > s.rosee_sec
+    return a > seuil and c * s.marge_rosee > s.rosee_sec
 
 
 @njit(cache=True)
-def score_v1(Ts, W, M, ea_pa, p, s):
-    a, b, c = composantes(Ts, W, M, ea_pa, p, s)
-    return a * b * c
+def score_v1(Ts, W, ea_pa, s):
+    a, c = composantes(Ts, W, ea_pa, s)
+    return a * c
 
 
 @njit(cache=True)
 def duree_sechage(t_air, hr, sw, u, dt, p, s, seuil, lw_facteur=0.925, max_h=96.0):
-    """Durée (h) pour sécher sous forçage constant, départ saturé et à la température de l'air."""
+    """Durée (h) pour sécher sous forçage constant, départ à Wmax et à la température de l'air."""
     ea = es_pa(t_air) * hr / 100
     lw = lw_facteur * SIGMA * (t_air + ZERO_K) ** 4
-    Ts, Td, W, M = t_air, t_air, p.Wmax, p.Mmax
+    Ts, Td, W = t_air, t_air, p.Wmax
     for n in range(int(max_h * 3600 / dt)):
-        Ts, Td, W, M, _, _ = pas(Ts, Td, W, M, sw, lw, t_air, ea, u, 0.0, dt, p)
-        a, b, c = composantes(Ts, W, M, ea, p, s)
-        if est_sec(a, b, c, s, seuil):
+        Ts, Td, W, _, _ = pas(Ts, Td, W, sw, lw, t_air, ea, u, 0.0, dt, p)
+        a, c = composantes(Ts, W, ea, s)
+        if est_sec(a, c, s, seuil):
             return (n + 1) * dt / 3600
     return np.nan
 
 
 @njit(parallel=True, cache=True)
 def avancer_heure(etat, sw, lw, ta0, ta1, ea0, ea1, u, pluie, n_pas, p):
-    """Avance d'une heure, sur place. etat (4, faces, points) ; forçages (faces, points).
+    """Avance d'une heure, sur place. etat (3, faces, points) ; forçages (faces, points).
 
     Température et vapeur de l'air varient linéairement de l'heure précédente (0) à la
     suivante (1) ; les flux, le vent et la pluie sont des moyennes sur l'heure.
@@ -143,21 +131,21 @@ def avancer_heure(etat, sw, lw, ta0, ta1, ea0, ea1, u, pluie, n_pas, p):
     dt = 3600.0 / n_pas
     for i in prange(etat.shape[2]):
         for f in range(etat.shape[1]):
-            Ts, Td, W, M = etat[0, f, i], etat[1, f, i], etat[2, f, i], etat[3, f, i]
+            Ts, Td, W = etat[0, f, i], etat[1, f, i], etat[2, f, i]
             for k in range(n_pas):
                 x = (k + 0.5) / n_pas
-                Ts, Td, W, M, _, _ = pas(
-                    Ts, Td, W, M, sw[f, i], lw[f, i], ta0[i] + x * (ta1[i] - ta0[i]),
+                Ts, Td, W, _, _ = pas(
+                    Ts, Td, W, sw[f, i], lw[f, i], ta0[i] + x * (ta1[i] - ta0[i]),
                     ea0[i] + x * (ea1[i] - ea0[i]), u[f, i], pluie[f, i], dt, p)
-            etat[0, f, i], etat[1, f, i], etat[2, f, i], etat[3, f, i] = Ts, Td, W, M
+            etat[0, f, i], etat[1, f, i], etat[2, f, i] = Ts, Td, W
 
 
 MOUILLE, CONDENSATION, INCERTAIN, VERGLAS = 1, 2, 4, 8
 
 
 @njit(parallel=True, cache=True)
-def noter(etat, ea_pa, p, s, seuil_incertain, smin, smax, drapeaux):
-    """Scores et motifs d'une heure. etat (départs, 4, faces, points), ea (points,).
+def noter(etat, ea_pa, s, seuil_incertain, smin, smax, drapeaux):
+    """Scores et motifs d'une heure. etat (départs, 3, faces, points), ea (points,).
 
     smin, smax : score en 1/200 (uint8). Les motifs suivent le départ le plus pessimiste.
     """
@@ -165,11 +153,11 @@ def noter(etat, ea_pa, p, s, seuil_incertain, smin, smax, drapeaux):
         for f in range(etat.shape[2]):
             bas, haut, d = 1.0, 0.0, 0
             for k in range(etat.shape[0]):
-                Ts, W, M = etat[k, 0, f, i], etat[k, 2, f, i], etat[k, 3, f, i]
-                a, b, c = composantes(Ts, W, M, ea_pa[i], p, s)
-                v = a * b * c
+                Ts, W = etat[k, 0, f, i], etat[k, 2, f, i]
+                a, c = composantes(Ts, W, ea_pa[i], s)
+                v = a * c
                 bas, haut = min(bas, v), max(haut, v)
-                if a * b < 0.5:
+                if a < 0.5:
                     d |= MOUILLE
                 if c * s.marge_rosee < s.rosee_motif:
                     d |= CONDENSATION

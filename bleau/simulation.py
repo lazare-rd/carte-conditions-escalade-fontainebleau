@@ -30,11 +30,11 @@ def lieu_au_point(couches, x, y) -> dict:
 
 
 def etat_initial(depart, t_air, p, faces=5):
-    """(4, faces, points) : roche à la température de l'air, sèche ou saturée."""
-    e = np.zeros((4, faces, len(t_air)))
+    """(3, faces, points) : roche à la température de l'air, sèche ou couverte d'eau."""
+    e = np.zeros((3, faces, len(t_air)))
     e[0], e[1] = t_air, t_air
     if depart == "sature":
-        e[2], e[3] = p.Wmax, p.Mmax
+        e[2] = p.Wmax
     return e
 
 
@@ -98,13 +98,13 @@ def simuler_point(cfg, serie: xr.Dataset, couches, lat, lon, n_pas=None, **chang
     p, s = rocher.parametres(cfg, **change), rocher.parametres_score(cfg)
     n_pas = n_pas or round(3600 / cfg["rocher"]["pas_s"])
     seuil, nh = cfg["score"]["seuil_sec"], len(heures)
-    etats = np.empty((2, nh, 4, 5))
-    comp = np.empty((2, nh, 5, 3))
+    etats = np.empty((2, nh, 3, 5))
+    comp = np.empty((2, nh, 5, 2))
     sec = np.empty((2, (nh - 1) * n_pas + 1, 5), bool)
     par_heure = []
 
     def lire(d, e, j, ea_pa):
-        c = np.array([rocher.composantes(e[0, f, 0], e[2, f, 0], e[3, f, 0], ea_pa, p, s) for f in range(5)])
+        c = np.array([rocher.composantes(e[0, f, 0], e[2, f, 0], ea_pa, s) for f in range(5)])
         sec[d, j] = [rocher.est_sec(*v, s, seuil) for v in c]
         return c
 
@@ -125,7 +125,7 @@ def simuler_point(cfg, serie: xr.Dataset, couches, lat, lon, n_pas=None, **chang
                     e[:, i, 0] = rocher.pas(
                         *e[:, i, 0], f["sw"][i, 0], f["lw"][i, 0], (b[0]["t"][0] + b[1]["t"][0]) / 2,
                         (b[0]["ea"][0] + b[1]["ea"][0]) * 500, f["u_loc"][i, 0], f["pluie"][i, 0],
-                        3600 / n_pas, p)[:4]
+                        3600 / n_pas, p)[:3]
                 c = lire(d, e, (k - 1) * n_pas + j + 1, b[1]["ea"][0] * 1000)
         for d in range(2):
             etats[d, k] = courant[d][:, :, 0]
@@ -133,11 +133,11 @@ def simuler_point(cfg, serie: xr.Dataset, couches, lat, lon, n_pas=None, **chang
 
     ds = xr.Dataset(coords={"depart": list(DEPARTS), "heure": heures, "face": list(fo.FACES)})
     dims = ("depart", "heure", "face")
-    for i, n in enumerate(("Ts", "Td", "W", "M")):
+    for i, n in enumerate(("Ts", "Td", "W")):
         ds[n] = (dims, etats[:, :, i])
-    for i, n in enumerate(("sec_film", "sec_interne", "sec_cond")):
+    for i, n in enumerate(("sec_film", "sec_cond")):
         ds[n] = (dims, comp[..., i])
-    ds["score"] = ds.sec_film * ds.sec_interne * ds.sec_cond
+    ds["score"] = ds.sec_film * ds.sec_cond
     ds["score_min"], ds["score_max"] = ds.score.min("depart"), ds.score.max("depart")
     ds["incertain"] = ds.score_max - ds.score_min > cfg["score"]["seuil_incertain"]
     ds["verglas"] = (ds.Ts < 0) & (ds.W > 0)

@@ -66,8 +66,7 @@ terrain:
   rayon_canopee: 25      # m, hauteur et fraction couverte
 
 # --- Paramètres physiques -----------------------------------------------------
-# Wmax et D sont ajustés sur la seule contrainte de terrain « 1 à 2 h au soleil et
-# au vent ». Les coefficients de vent et de couvert sont des estimations non testées.
+# Les coefficients de vent et de couvert sont des estimations non testées.
 
 soleil:
   albedo_sol: 0.2
@@ -135,29 +134,24 @@ pluie:
   ruissellement: 0.2           # part de la pluie du dessus reçue par une verticale
 
 rocher:
-  Wmax: 0.1              # mm, film d'eau maximal
-  Mmax: 1.0              # mm, eau interne maximale
-  k_inf: 0.1             # mm/h, infiltration
-  D: 1.0e-5              # m2/s, diffusion de la vapeur dans la couche sèche
-  profondeur: 0.020      # m, profondeur du front sec quand M = 0
+  Wmax: 0.2              # mm, eau retenue par la face ; le temps de séchage lui est proportionnel
   albedo: 0.25
   eps: 0.95
   C1: 1.0e5              # J/m2/K, surface
   C2: 6.0e5              # J/m2/K, profondeur
   K: 14.0                # W/m2/K, échange surface-profondeur
   L: 2.5e6               # J/kg
-  h0: 2.8                # W/m2/K, h = h0 + h1 * u_loc
-  h1: 3.0
-  rho_cp: 1230           # J/m3/K, g = h / rho_cp
+  h0: 5.0                # W/m2/K, échange avec l'air h = h0 + h1 * vent sur la face
+  h1: 4.0
+  rho_cp: 1256           # J/m3/K, résistance de l'air à la vapeur r_air = rho_cp / h (s/m)
   pas_s: 600             # s, pas de temps
 
 score:
   film_mm: 0.05          # W au-delà duquel la face est mouillée
-  front_m: 0.0023        # m, épaisseur sèche exigée : la plus grande qui respecte « 2 h au plus au soleil et au vent »
   marge_rosee: 2.0       # degrés au-dessus du point de rosée : score réduit de façon continue sous cette marge
   rosee_sec: 0.45        # degrés au-dessus du point de rosée pour compter la face comme sèche
   rosee_motif: 0.25      # degrés au-dessus du point de rosée sous lesquels la carte montre « condensation »
-  seuil_sec: 0.9         # « sec » : film et eau interne au-dessus de ce seuil, et rosee_sec respecté
+  seuil_sec: 0.9         # « sec » : sec_film au-dessus de ce seuil, et rosee_sec respecté
   seuil_incertain: 0.1   # écart entre départ sec et départ saturé
 
 grille:

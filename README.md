@@ -56,7 +56,7 @@ cd web && npm install && npm run build && cd ..
 .venv/bin/python -m bleau.cli terrain --confirmer
 ```
 
-**5. Récupérer 14 jours de météo passée**, pour savoir combien d'eau contient le rocher. Environ 3 minutes.
+**5. Récupérer 14 jours de météo passée**, pour connaître l'état du rocher au départ. Environ 3 minutes.
 
 ```bash
 .venv/bin/python -m bleau.cli amorcer
@@ -122,8 +122,8 @@ aux conditions du jour : une carte toute rouge veut dire que c'est mauvais parto
 | Points blancs | **Condensation** : la roche est au point de rosée, ou presque |
 | Tirets verticaux noir et blanc | **Incertain** : le résultat dépend de l'état du rocher il y a 14 jours. La couleur montre le cas le plus pessimiste |
 
-**À savoir :** une couleur assez claire (0,75 par exemple) peut cacher un grès encore humide sous la
-surface. Cliquez sur le point avant de décider.
+**À savoir :** le score ne juge que la surface. Une face verte peut cacher un grès encore humide à
+l'intérieur, donc fragile, surtout après une longue pluie : vérifiez sur place.
 
 ## Voir les données derrière le score
 
@@ -156,7 +156,7 @@ La fiche s'ouvre en 1 à 3 secondes :
 - **Tableau des faces :** score, état et séchage restant. Cliquez sur une face pour en voir le détail.
   « Après la fin de la prévision » veut dire que la face ne sèche pas d'ici là.
 - **Phrase d'explication :** ce qui limite le score, du plus gênant au moins gênant. Elle affiche
-  « Rocher pas encore sec, ne grimpez pas » dès qu'il reste de l'eau, en surface ou dessous.
+  « Rocher pas encore sec, ne grimpez pas » dès qu'il reste de l'eau en surface.
 - **Pourquoi ce vent :** du vent prévu à 100 m au vent sur la face, facteur par facteur. Relief : plus de 1
   sur une crête, 0,25 dans un creux abrité, avec la déviation du vent si elle atteint 5°. Arbres et hauteur :
   0,48 en terrain ouvert, 0,03 au minimum sous un couvert dense.
@@ -171,7 +171,6 @@ chacun : un rocher sec en plein été peut avoir un score de 1.
 | Courbe | 0 | 1 |
 |---|---|---|
 | Film d'eau | surface sans eau | surface mouillée (0,05 mm ou plus) |
-| Eau interne | grès sec sur les premiers millimètres | grès gorgé d'eau sous la surface |
 | Condensation | roche à 2 °C ou plus au-dessus du point de rosée | roche au point de rosée ou en dessous |
 
 ## Noter ses observations
@@ -241,7 +240,7 @@ Ou en ligne de commande, suivi de `calculer` :
 | `resume` | contenu et valeurs extrêmes des données météo |
 | `terrain` | couches de terrain, avec images de contrôle |
 | `vent` | refait les couches de vent après un changement de réglage, avec une image ; sans téléchargement |
-| `sechage` | durées de séchage selon le vent |
+| `sechage` | durées de séchage selon le vent, l'humidité, la quantité d'eau et la température |
 
 ## Réglages
 
@@ -255,8 +254,8 @@ Pour `vent: relief`, `couvert` ou `directions`, lancez d'abord `vent`.
 | `vent: couvert: hiver_feuillu` | le vent sous les feuillus nus paraît trop faible (baissez) ou trop fort (augmentez) |
 | `vent: relief: abri`, `debut_…`, `plein_…` | les creux paraissent trop ou pas assez abrités |
 | `foret: humidification`, `refroidissement` | l'air en forêt paraît trop sec (augmentez) ou trop humide (baissez) |
-| `rocher: Wmax`, `D` | le rocher sèche plus vite ou plus lentement qu'en réalité |
-| `score: front_m` | les côtés paraissent secs trop tôt (augmentez) ou trop tard (baissez) |
+| `rocher: Wmax` | le rocher sèche plus vite (augmentez) ou plus lentement (baissez) qu'en réalité |
+| `rocher: h1` | l'effet du vent sur le séchage paraît trop faible (augmentez) ou trop fort (baissez) |
 | `score: marge_rosee` | par temps humide, le score paraît trop bas (baissez) ou trop haut (augmentez) |
 
 Les données sont dans `donnees/`, hors du dépôt. Les cartes d'anciennes prévisions s'effacent seules
@@ -296,17 +295,16 @@ et Apremont), puis lancez `terrain` (1 minute) et `calculer` (moins d'une minute
   la marge de 2 °C ; leur effet n'a pas encore été confronté à des relevés.
 - Le grès n'absorbe pas l'humidité de l'air. Pour en tenir compte, le score baisse dès que la roche est
   à moins de 2 °C du point de rosée. Cette marge est un choix, pas une mesure.
-- Un score de 0,75 peut correspondre à un grès encore humide sous la surface : la fiche du point le
-  signale, la couleur seule ne le montre pas.
+- L'eau absorbée par le grès n'est pas modélisée : elle dépend trop de la nature du grès, qui varie d'un
+  bloc à l'autre. « Sec » veut donc dire sec en surface ; rien ne signale un grès humide à l'intérieur.
 - Vent : les seuils d'abri et la valeur 0,25 sont des hypothèses. L'air est supposé neutre : la nuit par temps
   calme, le vent près du sol est sans doute surestimé. Les tourbillons et rafales ne sont pas modélisés.
 - Le LiDAR a été volé sans feuilles (janvier à mars 2024) : la densité des feuillus peut être sous-estimée.
 - Le couvert compte tout ce qui dépasse 3 m, bâtiments compris (Barbizon).
 - La BD Forêt V2 est plus ancienne que le LiDAR : des pixels classés « ouvert » portent des arbres.
 - Les précipitations AROME comprennent la neige : elle est traitée comme de l'eau liquide.
-- `Wmax` et `D` sont ajustés sur la seule contrainte « 1 à 2 h au soleil et au vent » ; les
-  coefficients de vent sont des estimations non testées. Avec eux, 2 h de séchage au soleil (5 °C, 75 %)
-  demandent 3,5 m/s sur la face : en terrain ouvert et plat, environ 7 m/s (26 km/h) à 100 m.
+- La quantité d'eau retenue (`Wmax`, 0,2 mm) et l'effet du vent sur l'évaporation (`h0`, `h1`) sont des
+  valeurs choisies, pas mesurées sur des blocs. Le temps de séchage est presque proportionnel à `Wmax`.
 
 ## Données et licences
 

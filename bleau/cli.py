@@ -135,7 +135,7 @@ def main(argv=None):
             from . import apercu
             f = cfg["chemins"]["donnees"] / "sechage.png"
             r = apercu.figure_sechage(cfg, f)
-            print("Durée de séchage (h), air à 5 °C et 75 %. Vent sur la face (m/s) :")
+            print("Durée de séchage (h), référence : air à 8 °C et 75 %, Wmax du config.yaml. Vent sur la face (m/s) :")
             print(" " * 32 + "".join(f"{u:>7g}" for u in apercu.VENTS))
             for (nom, v, e), d in r.items():
                 print(f"{nom:<5}{v:<9g}{e:<18}" + "".join(f"{x:>7.1f}" for x in d))

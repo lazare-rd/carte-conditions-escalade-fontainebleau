@@ -59,7 +59,7 @@ def _table(n, sec_v1, sec_v0, etat, adherence):
         "id": range(n), "heure": pd.date_range("2026-01-01", periods=n, freq="D").strftime("%Y-%m-%dT%H:%M:%S"),
         "lat": 48.4, "lon": 2.6, "face": "nord", "vent": "nul", "motif": "", "etat": etat, "adherence": adherence,
         "sec_v1": sec_v1, "sec_v0": sec_v0, "score_v1": sec_v1, "score_v0": sec_v0, "sec_film": 1.0,
-        "sec_interne": sec_v1, "sec_cond": 1.0, "vent_modele": 0.4})
+        "sec_cond": 1.0, "vent_modele": 0.4})
 
 
 def test_brier_rang_et_conclusion():
