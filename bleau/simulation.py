@@ -153,5 +153,6 @@ def simuler_point(cfg, serie: xr.Dataset, couches, lat, lon, n_pas=None, **chang
     for n in ("t", "ea"):
         ds[f"arome_{n}"] = ("heure", air[n][:, 0])
     v10 = np.hypot(met["u10"], met["v10"])
-    ds["score_v0"] = ("heure", score_v0(air["t"], air["ea"], v10, air["pluie"], s)[0][:, 0])
+    v0, film = score_v0(air["t"], air["ea"], v10, air["pluie"], s)
+    ds["score_v0"], ds["film_v0"] = ("heure", v0[:, 0]), ("heure", film[:, 0])
     return ds

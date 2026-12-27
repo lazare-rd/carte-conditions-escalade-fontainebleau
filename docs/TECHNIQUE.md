@@ -116,6 +116,13 @@ reprise, 640 Mo de mémoire, 61 Mo par run.
   1982, `c` = nébulosité). L'attribut `strd_origine` et le champ `strd_estime` le signalent. Comparée au `strd` d'AROME sur 54 h de décembre 2026, toutes très nuageuses :
   biais +9 W/m², écart-type 21 W/m². C'est de l'ordre de 1 °C sur la surface du rocher.
 
+## Observations
+
+`bleau/observations.py`. Table SQLite, heures en UTC. `evaluer` simule chaque point noté sur les 16 jours
+qui précèdent (72 h continues au moins) et compare à « sec » (1) ou « humide / mouillé » (0) :
+V1 = `sec_film × sec_interne × sec_cond`, V0 = part sèche de son film d'eau. Ces parts ne sont pas de
+vraies probabilités, le Brier les traite comme telles. L'adhérence est comparée au score complet.
+
 ## Développement
 
 `servir` dans un terminal, `cd web && npm run dev` dans un autre. Tests, sans réseau :

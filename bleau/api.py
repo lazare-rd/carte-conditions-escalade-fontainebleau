@@ -12,15 +12,27 @@ import numpy as np
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 from pyproj import Transformer
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import config, coordonnees, grille, rendu, simulation, terrain
+from . import config, coordonnees, grille, observations, rendu, simulation, terrain
 from .forcages import FACES
 from .meteo import archive, grib
 from .physique import es_kpa, point_de_rosee
 
 WEB = config.RACINE / "web" / "dist"
+
+
+class Observation(BaseModel):
+    lat: float
+    lon: float
+    heure: str               # heure de Paris
+    face: str
+    etat: str
+    vent: str
+    adherence: int | None = None
+    note: str = ""
 
 
 def _liste(a, chiffres=3):
@@ -149,6 +161,21 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
             "seuil_sec": cfg["score"]["seuil_sec"],
             **{n: cfg["score"][n] for n in ("marge_rosee", "rosee_sec", "rosee_motif")},
         }
+
+    @app.get("/api/observations")
+    def lire_observations():
+        return observations.lister(cfg)
+
+    @app.post("/api/observations")
+    def ajouter_observation(o: Observation):
+        localiser(o.lat, o.lon)
+        return {"id": observations.ajouter(cfg, **o.model_dump())}
+
+    @app.delete("/api/observations/{id_}")
+    def supprimer_observation(id_: int):
+        if not observations.supprimer(cfg, id_):
+            raise HTTPException(404, "Observation introuvable")
+        return {"supprimee": id_}
 
     @app.post("/api/meteo/import")
     def importer(fichier: UploadFile):

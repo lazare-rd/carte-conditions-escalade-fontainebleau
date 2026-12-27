@@ -2,8 +2,8 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import "./style.css";
 import * as maplibregl from "maplibre-gl";
 import urlWorker from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { appel, heureLongue, jour, heureSeule, nb, type Etat, type Point } from "./api";
-import { afficher, type Choix } from "./panneau";
+import { appel, heureLongue, jour, heureSeule, nb, type Etat, type Observation, type Point } from "./api";
+import { afficher, NOMS, type Choix } from "./panneau";
 
 maplibregl.setWorkerUrl(urlWorker);
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -84,7 +84,7 @@ function dessinerPanneau() {
       if (i >= 0) { curseur.value = String(i); dessinerCarte(); }
     }
     dessinerPanneau();
-  }, () => { choix = null; demande++; repere?.remove(); repere = null; dessinerPanneau(); });
+  }, () => { choix = null; demande++; repere?.remove(); repere = null; dessinerPanneau(); }, ouvrirObservation);
 }
 
 function changerHeure() {
@@ -191,6 +191,66 @@ $("import").addEventListener("submit", async (e) => {
     info.textContent = (err as Error).message;
   }
 });
+
+// --- Observations de terrain ---
+const dialogue = $<HTMLDialogElement>("dialogue"), formulaire = $<HTMLFormElement>("observation");
+const ETATS: Record<string, string> = { sec: "sec", humide: "humide", mouille: "mouillé" };
+// « 2026-12-27 14:00 » à Paris, au format attendu par le champ date.
+const pourChamp = (d: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Paris",
+  year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(d).replace(" ", "T");
+let lieuObs = { lat: 0, lon: 0 };
+
+function ouvrirObservation() {
+  if (!choix) return;
+  const p = choix.point, choisie = new Date(p.heures[choix.k] + "Z"), maintenant = new Date();
+  lieuObs = { lat: p.lat, lon: p.lon };
+  formulaire.reset();
+  $("erreur-obs").textContent = "";
+  $("lieu-obs").textContent = `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`;
+  const champ = (n: string) => formulaire.elements.namedItem(n) as HTMLInputElement;
+  champ("heure").max = pourChamp(maintenant);
+  champ("heure").value = pourChamp(choisie < maintenant ? choisie : maintenant);
+  champ("face").value = p.faces[choix.face];
+  dialogue.showModal();
+}
+
+async function listerObservations() {
+  const l = await appel<Observation[]>("/api/observations");
+  $("nb-obs").textContent = String(l.length);
+  $("liste-obs").replaceChildren(...l.map((o) => {
+    const li = document.createElement("li"), aller = document.createElement("button"), suppr = document.createElement("button");
+    aller.textContent = `${heureLongue(o.heure)} : ${NOMS[o.face].toLowerCase()}, ${ETATS[o.etat]}` + (o.note ? ` (${o.note})` : "");
+    aller.addEventListener("click", () => {
+      carte.easeTo({ center: [o.lon, o.lat] });
+      void placer(o.lat, o.lon);
+    });
+    suppr.textContent = "✕";
+    suppr.setAttribute("aria-label", "Supprimer cette observation");
+    suppr.addEventListener("click", async () => {
+      if (!confirm("Supprimer cette observation ?")) return;
+      await appel(`/api/observations/${o.id}`, { method: "DELETE" }).catch((e) => { erreur.textContent = (e as Error).message; });
+      await listerObservations();
+    });
+    li.append(aller, suppr);
+    return li;
+  }));
+}
+
+$("annuler-obs").addEventListener("click", () => dialogue.close());
+formulaire.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const d = Object.fromEntries(new FormData(formulaire)) as Record<string, string>;
+  try {
+    await appel("/api/observations", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...d, ...lieuObs, adherence: d.adherence ? Number(d.adherence) : null }) });
+    dialogue.close();
+    $<HTMLDetailsElement>("mes-observations").open = true;
+    await listerObservations();
+  } catch (err) {
+    $("erreur-obs").textContent = (err as Error).message;
+  }
+});
+listerObservations().catch(() => {});                  // un serveur arrêté est déjà signalé par charger()
 
 let largeur = innerWidth;
 addEventListener("resize", () => { if (innerWidth !== largeur) { largeur = innerWidth; dessinerPanneau(); } });

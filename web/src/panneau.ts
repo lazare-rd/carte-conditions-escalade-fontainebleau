@@ -48,7 +48,8 @@ function pourquoi(p: Point, k: number, f: number): string {
 
 export interface Choix { point: Point; k: number; face: number; version: string }
 
-export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>) => void, fermer: () => void) {
+export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>) => void,
+  fermer: () => void, noter: () => void) {
   const { point: p, k, face: f } = c, q = p.par_face, v = p.vent, t = p.terrain;
   const hauteur = el.scrollTop, larg = Math.max(280, el.clientWidth - 34);
   const facteur = (nom: string, x: N, aide: string) =>
@@ -64,6 +65,7 @@ export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>)
     </tbody></table>
     <p class="pourquoi">Face ${NOMS[p.faces[f]].toLowerCase()}. ${pourquoi(p, k, f)}</p>
     <p class="v0">Score simple sans terrain (V0) : ${nb(p.score_v0[k], 2)}</p>
+    <button class="noter">Noter ce que j'ai vu ici</button>
     <div id="graphes-score"></div>
     <h3>Pourquoi ce vent</h3>
     <table class="vent"><tbody>
@@ -88,6 +90,7 @@ export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>)
     <div id="graphes-meteo"></div>`;
 
   el.querySelector(".fermer")!.addEventListener("click", fermer);
+  el.querySelector(".noter")!.addEventListener("click", noter);
   el.querySelectorAll<HTMLElement>("tr[data-face]").forEach((r) =>
     r.addEventListener("click", () => changer({ face: Number(r.dataset.face) })));
 

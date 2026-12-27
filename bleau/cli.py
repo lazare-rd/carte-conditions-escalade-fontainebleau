@@ -55,6 +55,7 @@ def main(argv=None):
     k.add_argument("--zone", choices=("pilote", "complete"), default="pilote")
     k.add_argument("--tout", action="store_true", help="ignore les états sauvegardés")
     s.add_parser("servir", help="lance l'application sur http://127.0.0.1")
+    s.add_parser("evaluer", help="compare les scores V0 et V1 aux observations de terrain")
     s.add_parser("vent", help="cartes du vent local, vents d'ouest et de nord-est")
     s.add_parser("sechage", help="durées de séchage selon le vent, et sensibilité aux paramètres")
     a = p.parse_args(argv)
@@ -100,6 +101,14 @@ def main(argv=None):
                 raise ValueError("Interface non construite : cd web && npm install && npm run build")
             print(f"Application : http://127.0.0.1:{cfg['serveur']['port']}")
             uvicorn.run(creer(cfg), host="127.0.0.1", port=cfg["serveur"]["port"], log_level="warning")
+        elif a.cmd == "evaluer":
+            from . import observations
+            df = observations.comparer(cfg)
+            print(observations.texte(observations.bilan(df)))
+            if len(df):
+                f = cfg["chemins"]["donnees"] / "evaluation.csv"
+                df.to_csv(f, index=False)
+                print(f"Détail : {f}")
         elif a.cmd == "vent":
             from .apercu import carte_vent
             print(carte_vent(cfg)[0])

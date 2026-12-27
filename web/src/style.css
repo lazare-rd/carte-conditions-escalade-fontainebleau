@@ -94,6 +94,20 @@ dd { margin: 0; }
 .bulle[hidden] { display: none; }
 .bulle i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
 
+.noter { margin-top: 10px; width: 100%; border-color: var(--accent); }
+dialog { border: 0; border-radius: 10px; padding: 18px 20px; width: min(380px, 94vw); box-shadow: 0 4px 24px #0006; }
+dialog::backdrop { background: #0006; }
+dialog form { display: grid; gap: 11px; }
+dialog form > label > input, dialog select, dialog textarea { display: block; width: 100%; margin-top: 3px; }
+textarea, input[type="datetime-local"] { font: inherit; color: var(--encre); border: 1px solid #9a9a9a; border-radius: 6px; padding: 6px 9px; }
+fieldset { border: 0; margin: 0; padding: 0; display: flex; gap: 16px; }
+legend { color: var(--gris); font-size: 13px; padding: 0; margin-bottom: 3px; }
+fieldset label { color: var(--encre); font-size: 14px; }
+#liste-obs { list-style: none; margin: 6px 0 0; padding: 0; max-height: 200px; overflow: auto; }
+#liste-obs li { display: flex; gap: 4px; }
+#liste-obs button { border: 0; padding: 4px; font-size: 13px; overflow-wrap: anywhere; }
+#liste-obs button:first-child { flex: 1; text-align: left; }
+
 @media (max-width: 1000px) {
   body { overflow: auto; height: auto; }
   #carte { position: relative; height: 62dvh; }

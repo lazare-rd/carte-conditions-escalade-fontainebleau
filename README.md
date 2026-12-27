@@ -7,13 +7,13 @@ bloc qui se trouverait ici ? »
 ![Carte du score et détail d'un point](docs/interface.png)
 
 > **Le grès humide est fragile.** Ce score ne remplace pas une vérification sur place : dans le
-> doute, ne grimpez pas. Le modèle n'a encore été comparé à aucune observation de terrain.
+> doute, ne grimpez pas. Le modèle n'a pas encore été validé par des observations de terrain.
 
 **Zone couverte :** 5 × 5 km autour de Franchard, Apremont, Barbizon et du Cuvier.
 
 - [Installer](#installer) · [Utiliser au quotidien](#utiliser-au-quotidien) ·
   [Lire la carte](#lire-la-carte) · [Comprendre un point](#comprendre-un-point)
-- [Automatiser](#automatiser-la-mise-à-jour) · [Importer un GRIB](#importer-un-run-à-la-main) ·
+- [Noter ses observations](#noter-ses-observations) · [Automatiser](#automatiser-la-mise-à-jour) · [Importer un GRIB](#importer-un-run-à-la-main) ·
   [Réglages](#réglages) · [Dépannage](#dépannage) · [Limites](#limites)
 - [Documentation technique](docs/TECHNIQUE.md) : sources, équations, choix du modèle
 
@@ -149,6 +149,32 @@ La courbe « Composantes » montre d'où vient un mauvais score :
 | Condensation | roche trop froide par rapport à l'humidité de l'air |
 | Adhérence | roche trop chaude ou très froide, ou air trop chargé en vapeur |
 
+## Noter ses observations
+
+Cliquez sur le point où vous étiez, puis « Noter ce que j'ai vu ici ». Indiquez l'heure, la face, l'état
+du rocher (sec, humide, mouillé), le vent ressenti et, si vous avez grimpé, l'adhérence. Une sortie
+passée convient aussi. Vos notes sont listées dans « Mes observations », où vous pouvez les supprimer.
+
+**Notez aussi les jours où tout va bien :** en ne relevant que les erreurs, on fausse la comparaison.
+
+Pour comparer vos notes au modèle :
+
+```bash
+.venv/bin/python -m bleau.cli evaluer
+```
+
+La commande refait le calcul pour chaque lieu et heure notés, avec les réglages actuels, et affiche :
+
+- **sec ou non sec :** score de Brier de V1, de V0 et d'une réponse constante (plus bas = mieux) ;
+- **adhérence :** corrélation de rang entre le score et votre note (1 = même classement) ;
+- **désaccords :** les cas où le modèle est trop optimiste ou trop pessimiste ;
+- **vent :** ce que le modèle calcule quand vous ressentez un vent nul, faible ou fort.
+
+Sous 30 observations, le résultat est « non concluant ». Le détail est dans `donnees/evaluation.csv`.
+Une note n'est comparable que si la météo des 3 jours précédents est archivée : pour une sortie plus
+ancienne (3 mois au plus), lancez d'abord `amorcer --jours N`. Vos notes ne modifient jamais le
+modèle toutes seules.
+
 ## Automatiser la mise à jour
 
 Avec `cron`, tant que l'ordinateur est allumé. Ouvrez `crontab -e` et ajoutez cette ligne, avec le
@@ -185,6 +211,7 @@ Ou en ligne de commande, suivi de `calculer` :
 | `amorcer` | historique depuis Open-Meteo, léger ; l'infrarouge du ciel est alors estimé |
 | `calculer` | cartes horaires ; `--tout` pour repartir de zéro |
 | `importer fichier` | ajoute un GRIB |
+| `evaluer` | compare vos observations aux scores V1 et V0 |
 | `resume` | contenu et valeurs extrêmes des données météo |
 | `terrain` | couches de terrain, avec images de contrôle |
 | `vent` | image du vent local par vent d'ouest et de nord-est |
@@ -206,6 +233,7 @@ Tout est dans `config.yaml`, commenté. Relancez `calculer`, puis `servir`, apr�
 
 Les données sont dans `donnees/`, hors du dépôt. Les cartes d'anciennes prévisions s'effacent seules
 (les deux dernières sont gardées). Si vous supprimez ce dossier, refaites les étapes 4 et 5.
+**Vos observations y sont aussi**, dans `observations.sqlite` : c'est le seul fichier irremplaçable, sauvegardez-le.
 
 **Zone plus grande :** elle demande 5,9 Go de téléchargement, et l'interface n'affiche aujourd'hui
 que la zone pilote.
@@ -226,8 +254,7 @@ que la zone pilote.
 
 ## Limites
 
-**Pas encore fait :** le formulaire d'observation et la commande `evaluer`, qui devaient comparer les
-scores V1 et V0 à des relevés. Rien ne prouve donc que V1 prédit mieux que V0.
+**Pas encore prouvé :** sans au moins 30 observations, rien ne montre que V1 prédit mieux que V0.
 
 - Hors périmètre : comptes utilisateur, déploiement, dévers, forme réelle des blocs.
 - L'air sous les arbres est corrigé par une règle simple (jusqu'à 2 °C plus frais au soleil, jusqu'à

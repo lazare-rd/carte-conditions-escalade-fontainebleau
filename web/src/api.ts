@@ -21,6 +21,11 @@ export interface Point {
   terrain: { altitude: number; svf: number; couvert_local: number; type: string };
 }
 
+export interface Observation {
+  id: number; heure: string; lat: number; lon: number; face: string; etat: string; vent: string;
+  adherence: N; note: string;
+}
+
 export async function appel<T>(url: string, options?: RequestInit): Promise<T> {
   let r: Response;
   try {

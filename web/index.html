@@ -45,6 +45,10 @@
     </label>
     <p class="avertissement"><strong>Le grès humide est fragile.</strong> Ce score ne remplace pas une
       vérification sur place : dans le doute, ne grimpez pas.</p>
+    <details id="mes-observations">
+      <summary>Mes observations (<span id="nb-obs">0</span>)</summary>
+      <ul id="liste-obs"></ul>
+    </details>
     <details>
       <summary>Données météo</summary>
       <p id="run"></p>
@@ -69,6 +73,38 @@
   </section>
 
   <aside id="panneau" hidden aria-label="Détail du point"></aside>
+  <dialog id="dialogue" aria-labelledby="titre-obs">
+    <form id="observation">
+      <h2 id="titre-obs">Noter ce que j'ai vu</h2>
+      <p id="lieu-obs"></p>
+      <label>Date et heure (Paris)<input name="heure" type="datetime-local" required></label>
+      <label>Face du bloc
+        <select name="face">
+          <option value="nord">Nord</option><option value="est">Est</option><option value="sud">Sud</option>
+          <option value="ouest">Ouest</option><option value="dessus">Dessus</option>
+        </select>
+      </label>
+      <fieldset><legend>Rocher</legend>
+        <label><input type="radio" name="etat" value="sec" required>Sec</label>
+        <label><input type="radio" name="etat" value="humide">Humide</label>
+        <label><input type="radio" name="etat" value="mouille">Mouillé</label>
+      </fieldset>
+      <fieldset><legend>Vent ressenti</legend>
+        <label><input type="radio" name="vent" value="nul" required>Nul</label>
+        <label><input type="radio" name="vent" value="faible">Faible</label>
+        <label><input type="radio" name="vent" value="fort">Fort</label>
+      </fieldset>
+      <label>Adhérence
+        <select name="adherence">
+          <option value="">Pas essayé</option><option value="1">1 – ça glisse</option><option value="2">2</option>
+          <option value="3">3 – correct</option><option value="4">4</option><option value="5">5 – excellent</option>
+        </select>
+      </label>
+      <label>Note<textarea name="note" rows="2" maxlength="1000"></textarea></label>
+      <p id="erreur-obs" class="erreur" role="alert"></p>
+      <div class="ligne"><button type="button" id="annuler-obs">Annuler</button><button>Enregistrer</button></div>
+    </form>
+  </dialog>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
