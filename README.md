@@ -4,7 +4,7 @@ Une application locale qui affiche, heure par heure, où le rocher est sec et fr
 Fontainebleau. Chaque pixel de 25 m répond à la question : « quelles seraient les conditions sur un
 bloc qui se trouverait ici ? »
 
-![Carte du score et détail d'un point](docs/interface.png)
+![Carte du score sur toute la forêt](docs/interface.png)
 
 > **Le grès humide est fragile.** Ce score ne remplace pas une vérification sur place : dans le
 > doute, ne grimpez pas. Le modèle n'a pas encore été validé par des observations de terrain.
@@ -14,7 +14,7 @@ Seuls les bois et leurs abords (50 m) sont colorés. À l'est de la longitude 2,
 carte reste vide : l'IGN n'y publie pas encore la hauteur des arbres.
 
 - [Installer](#installer) · [Utiliser au quotidien](#utiliser-au-quotidien) ·
-  [Lire la carte](#lire-la-carte) · [Comprendre un point](#comprendre-un-point)
+  [Lire la carte](#lire-la-carte) · [Voir les données](#voir-les-données-derrière-le-score) · [Comprendre un point](#comprendre-un-point)
 - [Noter ses observations](#noter-ses-observations) · [Automatiser](#automatiser-la-mise-à-jour) · [Importer un GRIB](#importer-un-run-à-la-main) ·
   [Réglages](#réglages) · [Dépannage](#dépannage) · [Limites](#limites)
 - [Documentation technique](docs/TECHNIQUE.md) : sources, équations, choix du modèle
@@ -124,6 +124,23 @@ aux conditions du jour : une carte toute rouge veut dire que c'est mauvais parto
 
 **À savoir :** une couleur assez claire (0,75 par exemple) peut cacher un grès encore humide sous la
 surface. Cliquez sur le point avant de décider.
+
+## Voir les données derrière le score
+
+Le menu « Couche » affiche aussi ce que lit le modèle :
+
+| Groupe | Couches |
+|---|---|
+| Météo AROME (GRIB) | température, humidité, vent, pluie, rayonnement solaire, infrarouge du ciel |
+| Arbres (IGN) | type de forêt, couvert à 20 m, couvert à 100 m par direction |
+| Relief (IGN) | altitude, hauteur de l'horizon par direction, ciel visible |
+
+- La météo garde ses mailles d'origine, d'environ 2,5 km, avec la valeur écrite dans chacune. Elle suit
+  le curseur des heures ; les arbres et le relief ne changent pas.
+- Passez le curseur sur la carte : la valeur et le score du bloc à cet endroit s'affichent sous la
+  légende. Sur écran tactile, touchez la carte.
+- L'échelle de la météo couvre toutes les heures affichées : elle ne bouge pas d'une heure à l'autre,
+  mais change d'une prévision à l'autre.
 
 ## Comprendre un point
 

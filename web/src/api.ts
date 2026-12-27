@@ -3,10 +3,16 @@ export type ParFace = Record<
   "Ts" | "W" | "M" | "sec_film" | "sec_interne" | "sec_cond" | "f_T" | "f_e" | "soleil" | "vent" |
   "f_face" | "pluie" | "score" | "score_max" | "sechage", N[][]>;
 
+export interface Couche {
+  id: string; groupe: string; nom: string; unite: string; dec: number; note: string;
+  vues: { id: string; nom: string }[]; couleurs: string[]; min: number; max: number;
+  sature_min?: boolean; sature_max?: boolean; categories?: { nom: string; couleur: string }[];
+}
+
 export interface Etat {
   run: string; heures: string[]; faces: string[]; coins: [number, number][]; version: string;
   strd_estime_h: number; debut_simulation: string;
-  legende: { score: string[]; vent: string[]; vent_max: number };
+  couches: Couche[];
   calcul: { en_cours: boolean; erreur: string | null };
 }
 

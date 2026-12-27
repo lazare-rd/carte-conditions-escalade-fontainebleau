@@ -5,6 +5,7 @@ import argparse
 import fcntl
 import logging
 import sys
+import threading
 
 import numpy as np
 
@@ -101,7 +102,16 @@ def main(argv=None):
             if not WEB.exists():
                 raise ValueError("Interface non construite : cd web && npm install && npm run build")
             print(f"Application : http://127.0.0.1:{cfg['serveur']['port']}")
-            uvicorn.run(creer(cfg, zone), host="127.0.0.1", port=cfg["serveur"]["port"], log_level="warning")
+            app = creer(cfg, zone)
+
+            def precharger():
+                try:
+                    app.state.precharger()
+                except Exception as e:               # la page affichera la même erreur
+                    print(f"Données non prêtes : {e}", file=sys.stderr)
+
+            threading.Thread(target=precharger, daemon=True).start()
+            uvicorn.run(app, host="127.0.0.1", port=cfg["serveur"]["port"], log_level="warning")
         elif a.cmd == "evaluer":
             from . import observations
             df = observations.comparer(cfg, zone)

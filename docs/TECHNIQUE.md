@@ -105,6 +105,8 @@ par run et 135 Mo par état. Sur la zone pilote : 35 s.
   En vue « moyenne », un motif s'affiche s'il touche au moins 2 côtés sur 4. « Meilleure » et « moyenne » ignorent le dessus.
 - Le serveur dessine la partie visible, à la résolution de l'écran et en projection Mercator : les
   motifs gardent la même taille à tous les zooms. Transparent là où rien n'est calculé.
+- `bleau/donnees.py` : couches météo, arbres et relief, sans interpolation. `/api/etat` décrit toutes les
+  couches (nom, unité, échelle, vues) et `/api/valeur` lit celle du curseur, avec le score.
 - Point : la simulation est refaite à la demande (1 à 3 s) pour donner toutes les composantes.
 - Import d'un GRIB par l'interface : 500 Mo au plus, puis recalcul des cartes.
 

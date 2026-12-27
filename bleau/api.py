@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from pyproj import Transformer
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import config, coordonnees, grille, observations, rendu, simulation, terrain
+from . import config, coordonnees, donnees, grille, observations, rendu, simulation, terrain
 from .forcages import FACES
 from .meteo import archive, grib
 from .physique import es_kpa, point_de_rosee
@@ -75,7 +75,28 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
         return grille.segment_continu(archive.serie(cfg))
 
     def serie():
-        return _serie(tuple((p.name, p.stat().st_mtime_ns) for p in archive.lister(cfg)))
+        return _serie(_cle_serie())
+
+    def _cle_serie():
+        return tuple((p.name, p.stat().st_mtime_ns) for p in archive.lister(cfg))
+
+    @lru_cache(2)
+    def _catalogue(_cle, heures):
+        return {c["id"]: c for c in (*rendu.CATALOGUE, *donnees.catalogue(serie(), heures, couches()))}
+
+    def catalogue():
+        return _catalogue(_cle_serie(), tuple(resultat()[0]["heures"]))
+
+    @lru_cache(4)
+    def champ_terrain(couche, vue):
+        return donnees.champ_terrain(couches(), couche, vue)
+
+    def decrire(couche, vue, k):
+        """Description d'une couche, après contrôle de la demande."""
+        d = catalogue().get(couche)
+        if d is None or vue not in [v["id"] for v in d["vues"]] or not 0 <= k < len(resultat()[0]["heures"]):
+            raise HTTPException(404, "Carte inconnue")
+        return d
 
     @lru_cache(2)
     def _resultat(_chemin, _date):
@@ -98,21 +119,30 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
         x0, y0, x1, y1 = m["emprise"]
         lon, lat = Transformer.from_crs(m["crs"], 4326, always_xy=True).transform(
             [x0, x1, x1, x0], [y1, y1, y0, y0])
-        return {**m, "version": f"{m['run']}-{m['calcule_le']}",
-                "coins": [[a, b] for a, b in zip(lon, lat)], "vues": rendu.VUES,
-                "legende": {"score": rendu.SCORE, "vent": rendu.VENT, "vent_max": rendu.VENT_MAX},
+        return {**m, "version": f"{m['run']}-{m['calcule_le']}-{_cle_serie()[-1][1]}",
+                "coins": [[a, b] for a, b in zip(lon, lat)], "couches": list(catalogue().values()),
                 "calcul": etat_calcul()}
 
     @app.get("/api/carte/{couche}/{vue}/{k}.png")
     def carte(couche: str, vue: str, k: int, ouest: float, sud: float, est: float, nord: float,
               l: int, h: int, densite: float = 1.0):
         m, r = resultat()
-        if couche not in rendu.COUCHES or vue not in rendu.VUES or not 0 <= k < len(m["heures"]):
-            raise HTTPException(404, "Carte inconnue")
+        desc = decrire(couche, vue, k)
         if not (-180 <= ouest < est <= 180 and -85 <= sud < nord <= 85 and l > 0 and h > 0
                 and l * h <= rendu.MAX_PIXELS and 0.5 <= densite <= 4):
             raise HTTPException(422, "Cadre de carte invalide")
-        return Response(rendu.image(m, r, couche, vue, k, (ouest, sud, est, nord), l, h, densite), media_type="image/png",
+        cadre = ouest, sud, est, nord
+        if couche in donnees.CHAMPS_METEO:
+            s = serie()
+            png = donnees.image_meteo(donnees.champ_meteo(s, couche, m["heures"][k]), desc, s.lat.values, s.lon.values,
+                                      cadre, l, h, densite)
+        elif couche in donnees.CHAMPS_TERRAIN:
+            t = couches()
+            png = donnees.image_terrain(champ_terrain(couche, vue), desc, rendu.positions(
+                tuple(t["emprise"]), cfg["terrain"]["crs"], t["altitude"].shape, cadre, l, h))
+        else:
+            png = rendu.image(m, r, couche, vue, k, cadre, l, h, densite)
+        return Response(png, media_type="image/png",
                         headers={"Cache-Control": "private, max-age=86400"})
 
     def localiser(lat, lon):
@@ -121,6 +151,44 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
         if not (x0 <= x < x1 and y0 < y <= y1):
             raise ValueError(f"Le point {lat:.4f}, {lon:.4f} est hors de la zone calculée "
                              f"(zone {zone}). Choisissez un point dans le cadre de la carte.")
+
+    @app.get("/api/valeur")
+    def valeur(couche: str, vue: str, k: int, lat: float, lon: float):
+        """Valeur de la couche affichée et score du bloc sous le curseur ; null si rien n'est connu."""
+        desc, (m, r) = decrire(couche, vue, k), resultat()
+        x, y = Transformer.from_crs(4326, m["crs"], always_xy=True).transform(lon, lat)
+        x0, _, _, y1 = m["emprise"]
+        (ny, nx), i, j = m["forme"], (y1 - y) // m["resolution"], (x - x0) // m["resolution"]
+        dedans = 0 <= i < ny and 0 <= j < nx                       # faux aussi pour un point infini
+        actifs, p, ici = r["actifs"], 0, None
+        if dedans:
+            plat = int(i) * nx + int(j)
+            p = int(np.searchsorted(actifs, plat))
+            if p < len(actifs) and actifs[p] == plat:
+                ici = {n: np.asarray(v[k:k + 1, ..., p:p + 1]) for n, v in r.items() if n != "actifs"}
+
+        def modele(c, v):
+            if ici is None:
+                return None
+            return float(rendu.choisir_vue(ici, c, v, 0)[0][0]) * (rendu.VENT_MAX if c == "vent" else 1)
+
+        v, texte = None, ""
+        if couche in donnees.CHAMPS_METEO:
+            s = serie()
+            champ = donnees.champ_meteo(s, couche, m["heures"][k])
+            if champ is not None:
+                v = donnees.valeur_meteo(champ[0], s.lat.values, s.lon.values, lat, lon)
+                if couche == "meteo_strd" and bool(s.strd_estime.sel(heure=np.datetime64(m["heures"][k], "ns"))):
+                    texte = "estimé, absent du GRIB"
+        elif couche in donnees.CHAMPS_TERRAIN:
+            if dedans:
+                v = float(champ_terrain(couche, vue)[int(i), int(j)])
+                if couche == "arbres_type":
+                    texte = desc["categories"][int(v)]["nom"]
+        else:
+            v = modele(couche, vue)
+        return {"valeur": None if v is None or np.isnan(v) else round(v, 3), "texte": texte,
+                "score": modele("score_v1", "meilleure")}
 
     @app.get("/api/coordonnees")
     def lire_coordonnees(q: str):
@@ -202,6 +270,8 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
                     [sys.executable, "-m", "bleau.cli", "calculer", "--zone", zone], cwd=config.RACINE,
                     stdout=subprocess.DEVNULL, stderr=calcul["journal"])
         return {"run": ds.attrs["run"], "echeances": len(ds.heure), "strd": ds.attrs["strd_origine"]}
+
+    app.state.precharger = catalogue                 # lit météo et terrain, gardés ensuite en mémoire
 
     if WEB.exists():
         app.mount("/", StaticFiles(directory=WEB, html=True))

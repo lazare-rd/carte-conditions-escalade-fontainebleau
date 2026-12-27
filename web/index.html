@@ -13,22 +13,10 @@
     <h1>Conditions à Fontainebleau</h1>
     <div class="choix">
       <label>Couche
-        <select id="couche">
-          <option value="score_v1">Score du bloc (V1)</option>
-          <option value="score_v0">Score simple, sans terrain (V0)</option>
-          <option value="vent">Vent au niveau du bloc</option>
-        </select>
+        <select id="couche"></select>
       </label>
-      <label>Face
-        <select id="vue">
-          <option value="meilleure">Meilleure face (hors dessus)</option>
-          <option value="moyenne">Moyenne des 4 côtés</option>
-          <option value="dessus">Dessus</option>
-          <option value="nord">Nord</option>
-          <option value="est">Est</option>
-          <option value="sud">Sud</option>
-          <option value="ouest">Ouest</option>
-        </select>
+      <label id="choix-vue"><span id="nom-vue">Face</span>
+        <select id="vue"></select>
       </label>
     </div>
     <form id="gps">
@@ -40,6 +28,7 @@
       <p id="erreur" class="erreur" role="alert"></p>
     </form>
     <div id="legende"></div>
+    <p id="lecture" aria-live="off">Passez le curseur sur la carte pour lire les valeurs.</p>
     <label class="opacite">Opacité de la carte
       <input id="opacite" type="range" min="0" max="100" value="65">
     </label>
@@ -65,7 +54,7 @@
   <section id="temps" aria-label="Heure affichée">
     <button id="avant" aria-label="Heure précédente">◀</button>
     <div>
-      <output id="heure"></output>
+      <output id="heure">Chargement…</output>
       <input id="curseur" type="range" min="0" value="0" aria-label="Heure">
       <div id="jours" aria-hidden="true"></div>
     </div>

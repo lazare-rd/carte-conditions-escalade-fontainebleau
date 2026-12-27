@@ -20,6 +20,16 @@ VENT_MAX = 2.5       # m/s, fin d'échelle
 COTES = slice(1, None)      # « meilleure » et « moyenne » ignorent le dessus : on grimpe sur les côtés
 VUES = (*FACES, "meilleure", "moyenne")
 COUCHES = ("score_v1", "score_v0", "vent")
+_NOMS = {"meilleure": "Meilleure face (hors dessus)", "moyenne": "Moyenne des 4 côtés"}
+_VUES = [{"id": v, "nom": _NOMS.get(v, v.capitalize())} for v in ("meilleure", "moyenne", *FACES)]
+_SCORE = {"groupe": "Modèle", "unite": "", "dec": 2, "couleurs": SCORE, "min": 0, "max": 1}
+CATALOGUE = [
+    {**_SCORE, "id": "score_v1", "nom": "Score du bloc (V1)", "vues": _VUES,
+     "note": "Un pixel décrit un bloc qui se trouverait là, pas un bloc réel. La couleur est celle du cas le plus pessimiste."},
+    {**_SCORE, "id": "score_v0", "nom": "Score simple, sans terrain (V0)", "vues": [{"id": "unique", "nom": "–"}], "note": ""},
+    {"id": "vent", "groupe": "Modèle", "nom": "Vent au niveau du bloc", "unite": "m/s", "dec": 1, "couleurs": VENT,
+     "min": 0, "max": VENT_MAX, "sature_max": True, "vues": _VUES, "note": "Vent calculé sur la face, après les arbres et le relief."},
+]
 
 
 def _rampe(couleurs, n=256):
@@ -58,7 +68,7 @@ MAX_PIXELS = 12_000_000
 
 
 @lru_cache(8)
-def _positions(emprise, crs, forme, vue, l, h):
+def positions(emprise, crs, forme, vue, l, h):
     """Indice à plat du pixel de la grille sous chaque pixel d'écran, -1 en dehors.
 
     vue = (ouest, sud, est, nord) en degrés ; l'image est en projection Mercator, comme le fond.
@@ -92,7 +102,7 @@ def image(meta, res, couche, vue, k, cadre, l, h, densite=1.0) -> bytes:
     """
     val, motifs = choisir_vue(res, couche, vue, k)
     ny, nx = meta["forme"]
-    pos = _positions(tuple(meta["emprise"]), meta["crs"], (ny, nx), cadre, l, h)
+    pos = positions(tuple(meta["emprise"]), meta["crs"], (ny, nx), cadre, l, h)
     # Dernière case : hors zone ou non calculé (indice -1).
     couleur = np.zeros((ny * nx + 1, 4), "uint8")
     idx = np.asarray(res["actifs"])

@@ -2,7 +2,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import "./style.css";
 import * as maplibregl from "maplibre-gl";
 import urlWorker from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { appel, heureLongue, jour, heureSeule, nb, type Etat, type Observation, type Point } from "./api";
+import { appel, heureLongue, jour, heureSeule, nb, type Couche, type Etat, type N, type Observation, type Point } from "./api";
 import { afficher, NOMS, type Choix } from "./panneau";
 
 maplibregl.setWorkerUrl(urlWorker);
@@ -55,7 +55,7 @@ function dessinerCarte() {
   if (!etat) return;
   const k = Number(curseur.value);
   $("heure").textContent = heureLongue(etat.heures[k]);
-  vue.disabled = couche.value === "score_v0";
+  lire();
   if (!stylePret) return;
   const s = carte.getSource("score") as maplibregl.ImageSource | undefined;
   if (s) s.updateImage(imageVisible(k));
@@ -74,20 +74,73 @@ function dessinerCarte() {
   }
 }
 
+const decrite = () => etat.couches.find((c) => c.id === couche.value)!;
+const unite = (c: Couche) => (c.unite ? (c.unite === "°" ? "" : "\u00a0") + c.unite : "");
+const surFaces = (c: Couche) => c.vues.some((v) => v.id === "meilleure");
+const vueChoisie: Record<string, string> = { faces: "meilleure", directions: "dir_moyenne" };   // gardées d'une couche à l'autre
+
+function preparerCouches() {
+  const avant = couche.value, groupes = new Map<string, HTMLOptGroupElement>();
+  for (const c of etat.couches) {
+    if (!groupes.has(c.groupe)) {
+      const g = document.createElement("optgroup");
+      g.label = c.groupe;
+      groupes.set(c.groupe, g);
+    }
+    groupes.get(c.groupe)!.append(new Option(c.nom, c.id));
+  }
+  couche.replaceChildren(...groupes.values());
+  if (avant) couche.value = avant;
+  preparerVues();
+}
+
+function preparerVues() {
+  const c = decrite();
+  vue.replaceChildren(...c.vues.map((v) => new Option(v.nom, v.id)));
+  $("choix-vue").hidden = c.vues.length < 2;
+  $("nom-vue").textContent = surFaces(c) ? "Face" : "Direction";
+  if (c.vues.length > 1) vue.value = vueChoisie[surFaces(c) ? "faces" : "directions"];
+}
+
 function dessinerLegende() {
   if (!etat) return;
-  const vent = couche.value === "vent", l = etat.legende;
-  const motifs = couche.value === "score_v1" ? `
+  const c = decrite(), motifs = c.id === "score_v1" ? `
     <ul>
       <li><i class="motif mouille"></i>Mouillé</li><li><i class="motif condensation"></i>Condensation</li>
       <li><i class="motif incertain"></i>Incertain</li>
-    </ul>
-    <p>Un pixel décrit un bloc qui se trouverait là, pas un bloc réel. La couleur est celle du cas le plus pessimiste.</p>` : "";
-  $("legende").innerHTML = `
-    <div class="rampe" style="background:linear-gradient(90deg,${(vent ? l.vent : l.score).join(",")})"></div>
-    <div class="bornes">${vent ? `<span>0 m/s</span><span>${nb(l.vent_max / 2, 2)}</span><span>${nb(l.vent_max)} et plus</span>`
-      : "<span>0 mauvais</span><span>0,5</span><span>1 sec et froid</span>"}</div>${motifs}`;
+    </ul>` : "";
+  const borne = (v: number, suite = "") => `<span>${nb(v, Number.isInteger(v) ? 0 : c.dec || 1)}${unite(c)}${suite}</span>`;
+  const echelle = c.categories
+    ? `<ul>${c.categories.map((k) => `<li><i class="pastille" style="background:${k.couleur}"></i>${k.nom}</li>`).join("")}</ul>`
+    : `<div class="rampe" style="background:linear-gradient(90deg,${c.couleurs.join(",")})"></div>
+    <div class="bornes">${c.id.startsWith("score") ? "<span>0 mauvais</span><span>0,5</span><span>1 sec et froid</span>"
+      : borne(c.min, c.sature_min ? " et moins" : "") + borne((c.min + c.max) / 2) + borne(c.max, c.sature_max ? " et plus" : "")}</div>`;
+  $("legende").innerHTML = `${echelle}${motifs}${c.note ? `<p>${c.note}</p>` : ""}`;
 }
+
+// --- Valeur sous le curseur ---
+let ou: maplibregl.LngLat | null = null, minuterie = 0, lecture = 0;
+
+function lire(delai = 80) {
+  clearTimeout(minuterie);
+  const moi = ++lecture;
+  if (!ou || !etat) return;
+  minuterie = window.setTimeout(async () => {
+    const c = decrite();
+    const q = new URLSearchParams({ couche: c.id, vue: vue.value, k: curseur.value, lat: String(ou!.lat), lon: String(ou!.lng) });
+    try {
+      const r = await appel<{ valeur: N; texte: string; score: N }>(`/api/valeur?${q}`);
+      if (moi !== lecture) return;
+      const valeur = c.categories ? r.texte || "aucune donnée"
+        : r.valeur == null ? "aucune donnée" : nb(r.valeur, c.dec) + unite(c) + (r.texte ? ` (${r.texte})` : "");
+      $("lecture").textContent = `Sous le curseur : ${valeur}`
+        + (c.id === "score_v1" ? "" : ` · score du bloc ${r.score == null ? "non calculé" : nb(r.score, 2)}`);
+    } catch {
+      if (moi === lecture) $("lecture").textContent = "Valeur illisible.";
+    }
+  }, delai);
+}
+carte.on("mousemove", (e) => { ou = e.lngLat; lire(); });
 
 function dessinerPanneau() {
   panneau.hidden = !choix;
@@ -151,12 +204,14 @@ function preparerTemps() {
 async function charger() {
   etat = await appel<Etat>("/api/etat");
   preparerTemps();
+  preparerCouches();
   dessinerLegende();
   dessinerCarte();
 }
 
-couche.addEventListener("change", () => { dessinerLegende(); dessinerCarte(); });
+couche.addEventListener("change", () => { preparerVues(); dessinerLegende(); dessinerCarte(); });
 vue.addEventListener("change", () => {
+  vueChoisie[surFaces(decrite()) ? "faces" : "directions"] = vue.value;
   dessinerCarte();
   if (!etat) return;
   const f = etat.faces.indexOf(vue.value);
@@ -179,6 +234,8 @@ $("gps").addEventListener("submit", async (e) => {
   }
 });
 carte.on("click", (e) => {
+  ou = e.lngLat;                                       // écrans tactiles : pas de survol
+  lire(0);
   $<HTMLInputElement>("coord").value = `${e.lngLat.lat.toFixed(5)}, ${e.lngLat.lng.toFixed(5)}`;
   void placer(e.lngLat.lat, e.lngLat.lng);
 });
@@ -270,4 +327,4 @@ listerObservations().catch(() => {});                  // un serveur arrêté es
 let largeur = innerWidth;
 addEventListener("resize", () => { if (innerWidth !== largeur) { largeur = innerWidth; dessinerPanneau(); } });
 carte.once("style.load", () => { stylePret = true; dessinerCarte(); });
-charger().catch((e) => { erreur.textContent = (e as Error).message; });
+charger().catch((e) => { $("heure").textContent = "Aucune carte"; erreur.textContent = (e as Error).message; });

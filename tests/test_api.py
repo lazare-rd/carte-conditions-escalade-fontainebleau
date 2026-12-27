@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from bleau import api, coordonnees, grille, rendu
+from bleau import api, coordonnees, donnees, grille, rendu
 from bleau.meteo import archive
 
 from . import conftest as c
@@ -36,14 +36,18 @@ CADRE = {"ouest": 2.57, "sud": 48.44, "est": 2.60, "nord": 48.46, "l": 90, "h": 
 @pytest.fixture
 def client(cfg, monde):  # noqa: F811
     grille.calculer(cfg)
-    return TestClient(api.creer(cfg))
+    cl = TestClient(api.creer(cfg))
+    cl.cfg = cfg
+    return cl
 
 
 def test_etat_et_cartes(client):
     e = client.get("/api/etat").json()
     assert len(e["coins"]) == 4 and e["heures"] and not e["calcul"]["en_cours"]
-    for couche in rendu.COUCHES:
-        for vue in rendu.VUES:
+    assert {c["groupe"] for c in e["couches"]} == {"Modèle", "Météo AROME (GRIB)", "Arbres (IGN)", "Relief (IGN)"}
+    for d in e["couches"]:
+        couche = d["id"]
+        for vue in (v["id"] for v in d["vues"]):
             r = client.get(f"/api/carte/{couche}/{vue}/3.png", params=CADRE)
             assert Image.open(io.BytesIO(r.content)).size == (90, 60)
     assert client.get("/api/carte/score_v1/dessus/9999.png", params=CADRE).status_code == 404
@@ -120,3 +124,49 @@ def test_meilleure_et_moyenne_ignorent_le_dessus():
     v, motif = rendu.choisir_vue(r, "score_v1", "moyenne", 0)
     assert v[0, 0] == 0.25 and motif[0, 0] == 1
     assert rendu.choisir_vue(r, "score_v1", "dessus", 0)[0][0, 0] == 1
+
+
+def test_valeur_sous_le_curseur(client, monde):  # noqa: F811
+    couches, s = monde
+    lat, lon = grille.points(couches, 2154)
+    e = client.get("/api/etat").json()
+    k, h = 3, np.datetime64(e["heures"][3], "ns")
+
+    def lire(couche, vue="unique", la=lat[40], lo=lon[40]):
+        r = client.get("/api/valeur", params={"couche": couche, "vue": vue, "k": k, "lat": la, "lon": lo})
+        assert r.status_code == 200
+        return r.json()
+
+    maille = s.sel(heure=h).sel(lat=lat[40], lon=lon[40], method="nearest")
+    assert lire("meteo_t")["valeur"] == pytest.approx(float(maille.t2m), abs=1e-3)
+    assert lire("meteo_vent")["valeur"] == pytest.approx(float(np.hypot(maille.u10, maille.v10)), abs=1e-3)
+    assert lire("relief_altitude")["valeur"] == pytest.approx(couches["altitude"].ravel()[40], abs=1e-3)
+    assert lire("arbres_type")["texte"]
+    _, r = grille.dernier(client.cfg)
+    p = list(r["actifs"]).index(40)
+    v = lire("score_v1", "sud")
+    assert v["valeur"] == pytest.approx(r["score_min"][k][3, p] / 200, abs=1e-3)
+    assert v["score"] == pytest.approx(r["score_min"][k][1:, p].max() / 200)
+    loin = lire("relief_altitude", la=43.6, lo=1.44)
+    assert loin["valeur"] is None and loin["score"] is None
+    assert client.get("/api/valeur", params={"couche": "x", "vue": "sud", "k": 0, "lat": 48, "lon": 2}).status_code == 404
+
+
+def test_mailles_meteo_brutes():
+    """Chaque pixel prend la couleur de la maille la plus proche, le nord en haut ; NaN transparent."""
+    lat, lon = np.array([48.40, 48.425, 48.45]), np.array([2.60, 2.625])
+    v = np.array([[0.0, 1], [2, 3], [4, np.nan]])
+    d = {"id": "meteo_t", "dec": 1, "couleurs": ["#000000", "#ffffff"], "min": 0, "max": 5}
+    cadre = 2.5875, 48.3875, 2.6375, 48.4625
+    im = np.array(Image.open(io.BytesIO(donnees.image_meteo((v, v, v), d, lat, lon, cadre, 40, 60))))
+    assert [im[y, x, 0] for y, x in ((55, 5), (55, 35), (30, 5), (30, 35), (5, 5))] == [0, 51, 102, 153, 204]
+    assert im[5, 35, 3] == 0
+
+
+def test_secteurs_d_horizon():
+    h = np.zeros((36, 1, 1))
+    h[9] = 10                                                       # relief plein est seulement
+    c = {"horizon": h, "couvert_amont": np.arange(8.0).reshape(8, 1, 1) / 10}
+    assert donnees.champ_terrain(c, "relief_horizon", "dir_2") > 0
+    assert donnees.champ_terrain(c, "relief_horizon", "dir_6") == 0
+    assert donnees.champ_terrain(c, "arbres_amont", "dir_3") == pytest.approx(30)
