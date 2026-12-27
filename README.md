@@ -105,8 +105,8 @@ La barre du bas change l'heure affichée (heure de Paris), des 24 h précédant 
 
 **Face**
 - **Dessus, nord, est, sud ou ouest :** la face du bloc tournée dans cette direction.
-- **Meilleure face :** y a-t-il au moins une face grimpable ?
-- **Moyenne des faces :** l'état général du bloc.
+- **Meilleure face :** y a-t-il au moins un côté grimpable ? Le dessus ne compte pas.
+- **Moyenne des 4 côtés :** l'état général du bloc, sans le dessus.
 
 **Couleurs.** L'échelle va toujours de 0 (rouge sombre) à 1 (vert clair). Elle n'est jamais ajustée
 aux conditions du jour : une carte toute rouge veut dire que c'est mauvais partout.

@@ -100,7 +100,7 @@ reprise, 640 Mo de mémoire, 61 Mo par run.
 - Échelle de couleur absolue, de 0 à 1, jamais étirée. La clarté croît avec le score : l'ordre se
   lit sans distinguer rouge et vert. Vent : 0 à 2,5 m/s.
 - Motifs : hachures (mouillé), points (condensation), tirets verticaux noir et blanc (incertain).
-  En vue « moyenne », un motif s'affiche s'il touche au moins 3 faces sur 5.
+  En vue « moyenne », un motif s'affiche s'il touche au moins 2 côtés sur 4. « Meilleure » et « moyenne » ignorent le dessus.
 - Point : la simulation est refaite à la demande (1 à 3 s) pour donner toutes les composantes.
 - Import d'un GRIB par l'interface : 500 Mo au plus, puis recalcul des cartes.
 

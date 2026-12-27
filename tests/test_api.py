@@ -76,3 +76,14 @@ def test_echelle_absolue():
     assert (v == 0.5).all()                      # une carte uniforme n'est pas étirée
     clarte = rendu.RAMPES["score"] @ [0.299, 0.587, 0.114]
     assert (np.diff(clarte) > -1).all()          # ordre lisible sans distinguer rouge et vert
+
+
+def test_meilleure_et_moyenne_ignorent_le_dessus():
+    s = np.array([200, 20, 40, 60, 80], "uint8").reshape(1, 5, 1, 1)
+    m = np.array([0, 1, 1, 0, 0], "uint8").reshape(1, 5, 1, 1)
+    r = {"score_min": s, "motifs": m, "vent": s}
+    v, motif = rendu.choisir_vue(r, "score_v1", "meilleure", 0)
+    assert v[0, 0] == 0.4 and motif[0, 0] == 0
+    v, motif = rendu.choisir_vue(r, "score_v1", "moyenne", 0)
+    assert v[0, 0] == 0.25 and motif[0, 0] == 1
+    assert rendu.choisir_vue(r, "score_v1", "dessus", 0)[0][0, 0] == 1

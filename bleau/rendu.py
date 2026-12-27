@@ -15,6 +15,7 @@ from .grille import ECHELLE_SCORE, ECHELLE_VENT
 SCORE = ["#7a0019", "#b8312f", "#de7a35", "#e3b23c", "#b4d65a", "#8df29b"]
 VENT = ["#eef5fd", "#7fb3ee", "#257de0", "#0b3a75"]
 VENT_MAX = 2.5       # m/s, fin d'échelle : vent sur la face qui sèche un bloc en 2 h au soleil
+COTES = slice(1, None)      # « meilleure » et « moyenne » ignorent le dessus : on grimpe sur les côtés
 VUES = (*FACES, "meilleure", "moyenne")
 COUCHES = ("score_v1", "score_v0", "vent")
 
@@ -34,17 +35,19 @@ def choisir_vue(res, couche, vue, k):
         return res["score_v0"][k] / ECHELLE_SCORE, None
     if couche == "vent":
         v = res["vent"][k] / ECHELLE_VENT / VENT_MAX
-        v = v.max(0) if vue == "meilleure" else v.mean(0) if vue == "moyenne" else v[FACES.index(vue)]
+        v = v[COTES].max(0) if vue == "meilleure" else v[COTES].mean(0) if vue == "moyenne" else v[FACES.index(vue)]
         return np.clip(v, 0, 1), None
     s, m = res["score_min"][k] / ECHELLE_SCORE, res["motifs"][k]
+    if vue in ("meilleure", "moyenne"):
+        s, m = s[COTES], np.asarray(m)[COTES]
     if vue == "moyenne":
         motif = np.zeros(m.shape[1:], "uint8")
         for bit in (rocher.MOUILLE, rocher.CONDENSATION, rocher.INCERTAIN, rocher.VERGLAS):
-            motif |= np.where(((m & bit) > 0).sum(0) >= 3, bit, 0).astype("uint8")      # majorité
+            motif |= np.where(((m & bit) > 0).sum(0) >= 2, bit, 0).astype("uint8")      # la moitié des côtés
         return s.mean(0), motif
     if vue == "meilleure":
         f = s.argmax(0)[None]
-        return np.take_along_axis(s, f, 0)[0], np.take_along_axis(np.asarray(m), f, 0)[0]
+        return np.take_along_axis(s, f, 0)[0], np.take_along_axis(m, f, 0)[0]
     f = FACES.index(vue)
     return s[f], m[f]
 
