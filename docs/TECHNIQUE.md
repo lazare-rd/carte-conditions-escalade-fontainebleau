@@ -53,19 +53,18 @@ Choix faits là où la spec laissait une liberté :
 
 Pour chaque face, à chaque heure :
 
-    score = sec_film × sec_interne × sec_cond × √(f_T × f_e)
+    score = sec_film × sec_interne × sec_cond
 
 | Terme | Vaut 1 quand | Vaut 0 quand |
 |---|---|---|
 | `sec_film` | aucun film d'eau (`W` = 0) | `W` ≥ 0,05 mm |
 | `sec_interne` | le front sec atteint 2,3 mm de profondeur | eau interne `M` à son maximum (1 mm) |
 | `sec_cond` | roche à 2 °C ou plus au-dessus du point de rosée | roche au point de rosée ou en dessous |
-| `f_T` | roche entre 0 et 10 °C | roche à −10 °C ou moins, à 28 °C ou plus |
-| `f_e` | écart de vapeur entre la peau (30 °C) et l'air ≥ 3,5 kPa | écart ≤ 1,5 kPa |
 
 Entre les deux, la variation est linéaire. Le séchage restant et l'avertissement « pas encore sec »
-gardent un seuil physique de 0,45 °C au-dessus du point de rosée, et les points blancs 0,25 °C. Le score V0 garde la forme `sec × √(f_T × f_e)`, avec la
-température de l'air et un seul film d'eau, sans terrain, soleil ni faces.
+gardent un seuil physique de 0,45 °C au-dessus du point de rosée, et les points blancs 0,25 °C. Le score V0 est la
+part sèche d'un seul film d'eau, sans terrain, soleil ni faces. Ni V0 ni V1 ne jugent la température ou
+l'adhérence : elles dépendent trop du grimpeur.
 
 ### Air sous les arbres
 
@@ -107,8 +106,7 @@ par run et 135 Mo par état. Sur la zone pilote : 35 s.
   motifs gardent la même taille à tous les zooms. Transparent là où rien n'est calculé.
 - `bleau/donnees.py` : couches météo, arbres et relief, sans interpolation. `/api/etat` décrit toutes les
   couches (nom, unité, échelle, vues) et `/api/valeur` lit celle du curseur, avec le score.
-- Le graphique « Ce qui gêne » affiche `1 − sec_film`, `1 − sec_interne`, `1 − sec_cond` et
-  `1 − √(f_T × f_e)`. L'API et `evaluation.csv` gardent les parts sèches (1 = sec).
+- Le graphique « Ce qui gêne » affiche `1 − sec_film`, `1 − sec_interne` et `1 − sec_cond`. L'API et `evaluation.csv` gardent les parts sèches (1 = sec).
 - Point : la simulation est refaite à la demande (1 à 3 s) pour donner toutes les composantes.
 - Import d'un GRIB par l'interface : 500 Mo au plus, puis recalcul des cartes.
 
@@ -129,7 +127,7 @@ par run et 135 Mo par état. Sur la zone pilote : 35 s.
 `bleau/observations.py`. Table SQLite, heures en UTC. `evaluer` simule chaque point noté sur les 16 jours
 qui précèdent (72 h continues au moins) et compare à « sec » (1) ou « humide / mouillé » (0) :
 V1 = `sec_film × sec_interne × sec_cond`, V0 = part sèche de son film d'eau. Ces parts ne sont pas de
-vraies probabilités, le Brier les traite comme telles. L'adhérence est comparée au score complet.
+vraies probabilités, le Brier les traite comme telles. L'adhérence notée est comparée au score.
 
 ## Développement
 

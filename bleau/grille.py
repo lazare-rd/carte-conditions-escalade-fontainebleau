@@ -24,6 +24,7 @@ from .meteo.interpolation import Bilineaire, forcages as interpoler
 
 log = logging.getLogger("bleau")
 ECHELLE_SCORE, ECHELLE_VENT = 200, 20            # uint8 : score * 200, vent * 20 (m/s)
+SCORE = 2                                        # à augmenter si la formule du score change
 VERSION = 2                                      # à augmenter si le modèle change
 
 
@@ -147,7 +148,7 @@ def calculer(cfg, zone="pilote", reprendre=True) -> dict:
 
     for a in res.values():
         a.flush()
-    infos = {"zone": zone, "run": run.isoformat(), "heures": [h.isoformat() for h in sortie],
+    infos = {"zone": zone, "formule_score": SCORE, "run": run.isoformat(), "heures": [h.isoformat() for h in sortie],
              "faces": list(fo.FACES), "emprise": couches["emprise"], "crs": cfg["terrain"]["crs"],
              "resolution": cfg["terrain"]["resolution"], "forme": [ny, nx], "debut_simulation": heures[0].isoformat(),
              "repris_de": meta["heure"] if meta else None,
@@ -208,7 +209,7 @@ def _bloc(cfg, serie, heures, couches, lat, lon, b, idx, k0, ks, d_etat, res, et
         air = met                                      # AROME, pour le score V0
         met = fo.air_foret(air, h, lieu, cfg)
         v0, film = simulation.score_v0(air["t"], air["ea"], np.hypot(air["u10"], air["v10"]),
-                                       air["pluie"], s, film0)
+                                       air["pluie"], film0)
         for j in range(1, len(h)):
             f, reservoir = simulation.forcer(j, met, h, lieu, *centre, reservoir, cfg)
             if k + j == k0 + 1:                        # première heure : vent de l'heure suivante
@@ -231,7 +232,8 @@ def dernier(cfg, zone="pilote"):
     d = sorted(base.glob("run_*"))
     if not d:
         raise ValueError(f"Aucune carte calculée pour la zone {zone} : lancez `python -m bleau.cli calculer`")
-    if not (d[-1] / "actifs.npy").exists():
+    meta = json.loads((d[-1] / "meta.json").read_text())
+    if meta.get("formule_score") != SCORE:
         raise ValueError("Cartes calculées par une version précédente : relancez `python -m bleau.cli calculer`")
-    return json.loads((d[-1] / "meta.json").read_text()), {
+    return meta, {
         f.stem: np.load(f, mmap_mode="r") for f in d[-1].glob("*.npy")}

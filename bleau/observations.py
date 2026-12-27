@@ -91,7 +91,7 @@ def _simuler(cfg, serie, couches, lat, lon, heure):
 def comparer(cfg, zone="pilote") -> pd.DataFrame:
     """Une ligne par observation, avec ce que le modèle ACTUEL donne au même endroit.
 
-    `sec_v1` et `sec_v0` sont les parts « sèches » des scores (0 à 1), sans la température :
+    `sec_v1` et `sec_v0` sont les parts « sèches » (0 à 1) ; le score V1 en est le produit exact :
     ce sont elles que l'on compare à sec / non sec. Départ le plus pessimiste, comme la carte.
     """
     obs = lister(cfg)

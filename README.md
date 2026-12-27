@@ -1,6 +1,6 @@
 # Conditions d'escalade à Fontainebleau
 
-Une application locale qui affiche, heure par heure, où le rocher est sec et froid en forêt de
+Une application locale qui affiche, heure par heure, où le rocher est sec en forêt de
 Fontainebleau. Chaque pixel de 25 m répond à la question : « quelles seraient les conditions sur un
 bloc qui se trouverait ici ? »
 
@@ -162,13 +162,14 @@ La fiche s'ouvre en 1 à 3 secondes :
 
 La courbe « Ce qui gêne » montre d'où vient un mauvais score. Tout se lit dans le même sens :
 **0 = rien à signaler, 1 = phénomène au maximum.** Une seule courbe à 1 suffit à mettre le score à 0.
+Le score juge l'humidité du rocher, pas la chaleur ni l'adhérence, qui dépendent trop de la peau de
+chacun : un rocher sec en plein été peut avoir un score de 1.
 
 | Courbe | 0 | 1 |
 |---|---|---|
 | Film d'eau | surface sans eau | surface mouillée (0,05 mm ou plus) |
 | Eau interne | grès sec sur les premiers millimètres | grès gorgé d'eau sous la surface |
 | Condensation | roche à 2 °C ou plus au-dessus du point de rosée | roche au point de rosée ou en dessous |
-| Perte d'adhérence | roche fraîche, air pauvre en vapeur | roche trop chaude ou trop froide, ou air très humide |
 
 ## Noter ses observations
 
@@ -250,7 +251,6 @@ Tout est dans `config.yaml`, commenté. Relancez `calculer`, puis `servir`, apr�
 | `rocher: Wmax`, `D` | le rocher sèche plus vite ou plus lentement qu'en réalité |
 | `score: front_m` | les côtés paraissent secs trop tôt (augmentez) ou trop tard (baissez) |
 | `score: marge_rosee` | par temps humide, le score paraît trop bas (baissez) ou trop haut (augmentez) |
-| `score: t_chaud_plein`, `t_chaud_nul` | votre tolérance à la chaleur |
 
 Les données sont dans `donnees/`, hors du dépôt. Les cartes d'anciennes prévisions s'effacent seules
 (seule la dernière est gardée, 1,3 Go). Si vous supprimez ce dossier, refaites les étapes 4 et 5.

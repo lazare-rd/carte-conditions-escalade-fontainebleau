@@ -74,9 +74,9 @@ def test_condensation_score_nul():
 def test_score_ideal_et_mouille():
     ea = 700.0
     assert rocher.score_v1(5.0, 0.0, 0.0, ea, P, S) == pytest.approx(1)
-    assert rocher.score_v1(5.0, 0.1, 0.0, ea, P, S) == 0          # le froid ne compense pas
+    assert rocher.score_v1(5.0, 0.1, 0.0, ea, P, S) == 0
     assert rocher.score_v1(5.0, 0.0, 1.0, ea, P, S) == 0
-    assert rocher.score_v1(30.0, 0.0, 0.0, ea, P, S) == 0
+    assert rocher.score_v1(30.0, 0.0, 0.0, ea, P, S) == pytest.approx(1)     # la chaleur ne compte pas
 
 
 def test_heure_groupee_identique_au_pas_a_pas():

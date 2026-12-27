@@ -52,7 +52,7 @@ def forcer(k, met, heures, lieu, lat, lon, reservoir, cfg):
             "hauteur": haut, "azimut": azi}, reservoir
 
 
-def score_v0(t, ea_kpa, vent10, pluie, p, W=0.1):
+def score_v0(t, ea_kpa, vent10, pluie, W=0.1):
     """Référence sans terrain. Séries (heures, points) ; W est le film à l'heure 0.
 
     Retourne (score, film), de même forme.
@@ -63,10 +63,7 @@ def score_v0(t, ea_kpa, vent10, pluie, p, W=0.1):
         if k:
             E = 2.6 * (1 + 0.54 * 0.748 * vent10[k]) * (es_kpa(t[k]) - ea_kpa[k]) / 24
             W = np.clip(W + pluie[k] - E, 0, 0.1)
-        f_t = np.clip(np.minimum((t[k] - p.t_froid_nul) / (p.t_froid_plein - p.t_froid_nul),
-                                 (p.t_chaud_nul - t[k]) / (p.t_chaud_nul - p.t_chaud_plein)), 0, 1)
-        f_e = np.clip(((es_kpa(p.vapeur_t_peau) - ea_kpa[k]) - p.vapeur_seuil) / p.vapeur_plage, 0, 1)
-        s[k] = np.clip(1 - W / 0.05, 0, 1) * np.sqrt(f_t * f_e)
+        s[k] = np.clip(1 - W / 0.05, 0, 1)
         films[k] = W
     return s, films
 
@@ -100,13 +97,13 @@ def simuler_point(cfg, serie: xr.Dataset, couches, lat, lon, n_pas=None, **chang
     n_pas = n_pas or round(3600 / cfg["rocher"]["pas_s"])
     seuil, nh = cfg["score"]["seuil_sec"], len(heures)
     etats = np.empty((2, nh, 4, 5))
-    comp = np.empty((2, nh, 5, 5))
+    comp = np.empty((2, nh, 5, 3))
     sec = np.empty((2, (nh - 1) * n_pas + 1, 5), bool)
     par_heure = []
 
     def lire(d, e, j, ea_pa):
         c = np.array([rocher.composantes(e[0, f, 0], e[2, f, 0], e[3, f, 0], ea_pa, p, s) for f in range(5)])
-        sec[d, j] = [rocher.est_sec(*v[:3], s, seuil) for v in c]
+        sec[d, j] = [rocher.est_sec(*v, s, seuil) for v in c]
         return c
 
     courant = [etat_initial(d, met["t"][0], p) for d in DEPARTS]
@@ -136,9 +133,9 @@ def simuler_point(cfg, serie: xr.Dataset, couches, lat, lon, n_pas=None, **chang
     dims = ("depart", "heure", "face")
     for i, n in enumerate(("Ts", "Td", "W", "M")):
         ds[n] = (dims, etats[:, :, i])
-    for i, n in enumerate(("sec_film", "sec_interne", "sec_cond", "f_T", "f_e")):
+    for i, n in enumerate(("sec_film", "sec_interne", "sec_cond")):
         ds[n] = (dims, comp[..., i])
-    ds["score"] = ds.sec_film * ds.sec_interne * ds.sec_cond * np.sqrt(ds.f_T * ds.f_e)
+    ds["score"] = ds.sec_film * ds.sec_interne * ds.sec_cond
     ds["score_min"], ds["score_max"] = ds.score.min("depart"), ds.score.max("depart")
     ds["incertain"] = ds.score_max - ds.score_min > cfg["score"]["seuil_incertain"]
     ds["verglas"] = (ds.Ts < 0) & (ds.W > 0)
@@ -156,6 +153,6 @@ def simuler_point(cfg, serie: xr.Dataset, couches, lat, lon, n_pas=None, **chang
     for n in ("t", "ea"):
         ds[f"arome_{n}"] = ("heure", air[n][:, 0])
     v10 = np.hypot(met["u10"], met["v10"])
-    v0, film = score_v0(air["t"], air["ea"], v10, air["pluie"], s)
+    v0, film = score_v0(air["t"], air["ea"], v10, air["pluie"])
     ds["score_v0"], ds["film_v0"] = ("heure", v0[:, 0]), ("heure", film[:, 0])
     return ds

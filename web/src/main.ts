@@ -113,7 +113,7 @@ function dessinerLegende() {
   const echelle = c.categories
     ? `<ul>${c.categories.map((k) => `<li><i class="pastille" style="background:${k.couleur}"></i>${k.nom}</li>`).join("")}</ul>`
     : `<div class="rampe" style="background:linear-gradient(90deg,${c.couleurs.join(",")})"></div>
-    <div class="bornes">${c.id.startsWith("score") ? "<span>0 mauvais</span><span>0,5</span><span>1 sec et froid</span>"
+    <div class="bornes">${c.id.startsWith("score") ? "<span>0 mauvais</span><span>0,5</span><span>1 sec</span>"
       : borne(c.min, c.sature_min ? " et moins" : "") + borne((c.min + c.max) / 2) + borne(c.max, c.sature_max ? " et plus" : "")}</div>`;
   $("legende").innerHTML = `${echelle}${motifs}${c.note ? `<p>${c.note}</p>` : ""}`;
 }

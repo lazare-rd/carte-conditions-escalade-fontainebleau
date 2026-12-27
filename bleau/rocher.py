@@ -38,13 +38,6 @@ class Score(NamedTuple):
     marge_rosee: float
     rosee_sec: float
     rosee_motif: float
-    t_froid_nul: float
-    t_froid_plein: float
-    t_chaud_plein: float
-    t_chaud_nul: float
-    vapeur_t_peau: float
-    vapeur_seuil: float
-    vapeur_plage: float
 
 
 def _depuis(classe, bloc, **change):
@@ -106,15 +99,12 @@ def pas(Ts, Td, W, M, sw, lw, t_air, ea_pa, u, pluie, dt, p):
 
 @njit(cache=True)
 def composantes(Ts, W, M, ea_pa, p, s):
-    """sec_film, sec_interne, sec_cond, f_T, f_e."""
+    """sec_film, sec_interne, sec_cond."""
     borne = lambda x: min(1.0, max(0.0, x))
     d = p.profondeur * (1 - M / p.Mmax)
     x = np.log(max(ea_pa, 1.0) / 610.8)
     rosee = 237.3 * x / (17.27 - x)
-    f_t = min(borne((Ts - s.t_froid_nul) / (s.t_froid_plein - s.t_froid_nul)),
-              borne((s.t_chaud_nul - Ts) / (s.t_chaud_nul - s.t_chaud_plein)))
-    f_e = borne(((es_pa(s.vapeur_t_peau) - ea_pa) / 1000 - s.vapeur_seuil) / s.vapeur_plage)
-    return borne(1 - W / s.film_mm), borne(d / s.front_m), borne((Ts - rosee) / s.marge_rosee), f_t, f_e
+    return borne(1 - W / s.film_mm), borne(d / s.front_m), borne((Ts - rosee) / s.marge_rosee)
 
 
 @njit(cache=True)
@@ -125,8 +115,8 @@ def est_sec(a, b, c, s, seuil):
 
 @njit(cache=True)
 def score_v1(Ts, W, M, ea_pa, p, s):
-    a, b, c, f_t, f_e = composantes(Ts, W, M, ea_pa, p, s)
-    return a * b * c * np.sqrt(f_t * f_e)
+    a, b, c = composantes(Ts, W, M, ea_pa, p, s)
+    return a * b * c
 
 
 @njit(cache=True)
@@ -137,7 +127,7 @@ def duree_sechage(t_air, hr, sw, u, dt, p, s, seuil, lw_facteur=0.925, max_h=96.
     Ts, Td, W, M = t_air, t_air, p.Wmax, p.Mmax
     for n in range(int(max_h * 3600 / dt)):
         Ts, Td, W, M, _, _ = pas(Ts, Td, W, M, sw, lw, t_air, ea, u, 0.0, dt, p)
-        a, b, c, _, _ = composantes(Ts, W, M, ea, p, s)
+        a, b, c = composantes(Ts, W, M, ea, p, s)
         if est_sec(a, b, c, s, seuil):
             return (n + 1) * dt / 3600
     return np.nan
@@ -176,8 +166,8 @@ def noter(etat, ea_pa, p, s, seuil_incertain, smin, smax, drapeaux):
             bas, haut, d = 1.0, 0.0, 0
             for k in range(etat.shape[0]):
                 Ts, W, M = etat[k, 0, f, i], etat[k, 2, f, i], etat[k, 3, f, i]
-                a, b, c, f_t, f_e = composantes(Ts, W, M, ea_pa[i], p, s)
-                v = a * b * c * np.sqrt(f_t * f_e)
+                a, b, c = composantes(Ts, W, M, ea_pa[i], p, s)
+                v = a * b * c
                 bas, haut = min(bas, v), max(haut, v)
                 if a * b < 0.5:
                     d |= MOUILLE

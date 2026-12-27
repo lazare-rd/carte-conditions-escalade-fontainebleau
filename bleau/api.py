@@ -209,7 +209,7 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
         lieu = simulation.lieu_au_point(couches(), x, y)
         faces = {n: _liste(p[v]) for n, v in {
             "Ts": "Ts", "W": "W", "M": "M", "sec_film": "sec_film", "sec_interne": "sec_interne",
-            "sec_cond": "sec_cond", "f_T": "f_T", "f_e": "f_e", "soleil": "sw_face", "vent": "u_loc_face",
+            "sec_cond": "sec_cond", "soleil": "sw_face", "vent": "u_loc_face",
             "f_face": "f_face_face", "pluie": "pluie_face", "score": "score_min", "score_max": "score_max",
             "sechage": "temps_sechage"}.items()}
         return {

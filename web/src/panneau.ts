@@ -36,14 +36,12 @@ function pourquoi(p: Point, k: number, f: number): string {
     [a("sec_interne"), `le grès est encore gorgé d'eau sous la surface (${nb(a("M"), 2)} mm)`],
     [a("sec_cond"), `la roche (${nb(a("Ts"))} °C) est ${presDeRosee ? "au point de rosée ou presque" : "proche du point de rosée"} (${nb(p.meteo.rosee[k])} °C) : ${
       presDeRosee ? "elle condense ou ne sèche pas" : "elle peut être grasse"}`],
-    [Math.sqrt(a("f_T")), a("Ts") > 5 ? `la roche est chaude (${nb(a("Ts"))} °C)` : `la roche est très froide (${nb(a("Ts"))} °C)`],
-    [Math.sqrt(a("f_e")), "l'air contient beaucoup de vapeur d'eau, la sueur sèche mal"],
   ];
   const limites = causes.filter(([v]) => v < 0.9).sort((x, y) => x[0] - y[0]).map(([, t]) => t);
   const humide = Math.min(a("sec_film"), a("sec_interne")) < p.seuil_sec || presDeRosee;
   const avis = humide ? "Rocher pas encore sec, ne grimpez pas" : s >= 0.7 ? "Bonnes conditions" : s >= 0.4 ? "Conditions moyennes" : "Mauvaises conditions";
   return `<strong>${avis} (score ${nb(s, 2)})</strong> : ` +
-    (limites.length ? limites.slice(0, 3).join(" ; ") : "rocher sec et froid, air froid donc pauvre en vapeur") + ".";
+    (limites.length ? limites.slice(0, 3).join(" ; ") : "rocher sec, loin du point de rosée") + ".";
 }
 
 export interface Choix { point: Point; k: number; face: number; version: string }
@@ -99,7 +97,6 @@ export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>)
   const col = (n: keyof typeof q) => q[n].map((l) => l[f]);
   // Le modèle calcule des parts « sèches » (1 = rien à signaler) ; on affiche la gêne, dans l'autre sens.
   const gene = (l: N[]) => l.map((x) => (x == null ? null : 1 - x));
-  const adher = q.f_T.map((l, i) => (l[f] == null ? null : Math.sqrt(l[f]! * (q.f_e[i][f] ?? 0))));
   const nomFace = NOMS[p.faces[f]].toLowerCase();
   const ajouter = (id: string, titre: string, unite: string, series: Serie[], o: { min?: number; max?: number; decimales?: number } = {}) =>
     el.querySelector(id)!.append(graphe({ titre, unite, series, heures: p.heures, choisie: k, choisir: (i) => changer({ k: i }), ...o }, larg));
@@ -108,7 +105,6 @@ export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>)
     { nom: "Film d'eau", couleur: TEINTES[0], valeurs: gene(col("sec_film")) },
     { nom: "Eau interne", couleur: TEINTES[1], valeurs: gene(col("sec_interne")) },
     { nom: "Condensation", couleur: TEINTES[2], valeurs: gene(col("sec_cond")) },
-    { nom: "Perte d'adhérence", couleur: TEINTES[3], valeurs: gene(adher) },
   ], { min: 0, max: 1, decimales: 2 });
   ajouter("#graphes-score", "Film d'eau par face", "mm", parFace("W"), { min: 0, max: 0.1, decimales: 3 });
   ajouter("#graphes-score", "Température de surface par face", "°C", [

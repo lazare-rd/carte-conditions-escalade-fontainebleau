@@ -96,3 +96,10 @@ def test_seuls_la_foret_et_ses_abords_sont_calcules(cfg, monde):
     m, r = grille.dernier(cfg)
     assert sorted(r["actifs"]) == [0, 1, 2, 12, 13, 24]
     assert r["score_min"].shape == (len(m["heures"]), 5, 6)
+
+
+def test_cartes_d_une_ancienne_formule_refusees(cfg, monde, monkeypatch):
+    grille.calculer(cfg)
+    monkeypatch.setattr(grille, "SCORE", grille.SCORE + 1)
+    with pytest.raises(ValueError, match="version précédente"):
+        grille.dernier(cfg)
