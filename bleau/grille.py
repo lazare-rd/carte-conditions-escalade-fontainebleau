@@ -25,7 +25,7 @@ from .meteo.interpolation import Bilineaire, forcages as interpoler
 log = logging.getLogger("bleau")
 ECHELLE_SCORE, ECHELLE_VENT = 200, 20            # uint8 : score * 200, vent * 20 (m/s)
 SCORE = 2                                        # à augmenter si la formule du score change
-VERSION = 2                                      # à augmenter si le modèle change
+VERSION = 3                                      # à augmenter si le modèle change
 
 
 def points(couches, crs):
@@ -45,12 +45,25 @@ def actifs(couches, cfg) -> np.ndarray:
     return np.flatnonzero(proche & terrain.couvert_connu(couches)).astype("int32")
 
 
-def segment_continu(serie):
+def verifier_vent100(serie, jours):
+    """Arrête le calcul si le vent à 100 m manque dans les derniers `jours`. Avant, l'historique est raccourci."""
+    absent = np.isnan(serie.u100.values).any((1, 2)) | np.isnan(serie.v100.values).any((1, 2))
+    h = pd.DatetimeIndex(serie.heure.values)
+    recent = h[absent & (h >= h[-1] - pd.Timedelta(days=jours))]
+    if len(recent):
+        raise ValueError(f"{archive.VENT100_ABSENT}. Heures sans vent à 100 m : {len(recent)}, "
+                         f"de {recent[0]:%d/%m %H:%M} à {recent[-1]:%d/%m %H:%M} UTC")
+
+
+def segment_continu(serie, vent100=True):
     """Partie de la série qui suit la dernière heure incomplète, première heure comprise.
 
     La première heure sert d'état initial : seuls T, HR et vent y sont nécessaires.
+    vent100=False : pour afficher la météo, sans exiger ce que seul le calcul demande.
     """
     inst = np.isnan(serie.t2m.values).any((1, 2))
+    if vent100:
+        inst |= np.isnan(serie.u100.values).any((1, 2)) | np.isnan(serie.v100.values).any((1, 2))
     moy = np.isnan(serie.pluie.values).any((1, 2))
     debut = 0
     if inst.any():
@@ -78,7 +91,7 @@ def _empreintes_jours(serie) -> dict:
             continue
         s = serie.sel(heure=slice(m - pd.Timedelta("24h"), m))
         # Les moyennes de la première heure appartiennent à la veille.
-        r[m.isoformat()] = _empreinte(*[s[n].values for n in archive.INSTANTANES],
+        r[m.isoformat()] = _empreinte(*[s[n].values for n in (*archive.INSTANTANES, *archive.VENT100)],
                                       *[s[n].values[1:] for n in archive.MOYENS])
     return r
 
@@ -102,7 +115,9 @@ def calculer(cfg, zone="pilote", reprendre=True) -> dict:
     t0, g = time.time(), cfg["grille"]
     couches = terrain.charger(cfg, zone)
     run = max(pd.Timestamp(archive.lire(p).attrs["run"]) for p in archive.lister(cfg)[-3:])
-    serie = segment_continu(archive.serie(cfg))
+    serie = archive.serie(cfg)
+    verifier_vent100(serie, cfg["amorcage"]["jours"])
+    serie = segment_continu(serie)
     heures = pd.DatetimeIndex(serie.heure.values)
     p, s = rocher.parametres(cfg), rocher.parametres_score(cfg)
     n_pas = round(3600 / cfg["rocher"]["pas_s"])
@@ -177,7 +192,7 @@ def calculer(cfg, zone="pilote", reprendre=True) -> dict:
 
 def _bloc(cfg, serie, heures, couches, lat, lon, b, idx, k0, ks, d_etat, res, etats, p, s, n_pas):
     lieu = {n: couches[n].reshape(-1, couches["altitude"].size)[:, idx] for n in terrain.COUCHES}
-    lieu = {n: (v if n in ("horizon", "couvert_amont") else v[0]) for n, v in lieu.items()}
+    lieu = {n: (v if couches[n].ndim == 3 else v[0]) for n, v in lieu.items()}
     bil = Bilineaire(serie.lat.values, serie.lon.values, lat, lon)
     centre = float(lat.mean()), float(lon.mean())      # une seule position du soleil par bloc
     gradient, seuil = cfg["meteo"]["gradient_t"], cfg["score"]["seuil_incertain"]

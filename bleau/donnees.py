@@ -37,7 +37,7 @@ CHAMPS_METEO = {
     "meteo_vent100": dict(nom="Vent à 100 m", unite="m/s", dec=1, couleurs=BLEU, pas=1, zero=True,
                           note="Vent AROME à 100 m au-dessus du sol, valeur d'origine de chaque maille (environ "
                                "2,5 km), copiée par Open-Meteo. La flèche montre où va le vent. "
-                               "Le score n'en tient pas compte."),
+                               "C'est lui que le modèle ramène au niveau du bloc."),
     "meteo_pluie": dict(nom="Pluie", unite="mm", dec=1, couleurs=BLEU, pas=1, zero=True,
                         note=_MAILLE + " Cumul de l'heure qui se termine."),
     "meteo_ssrd": dict(nom="Rayonnement solaire", unite="W/m²", dec=0, couleurs=ORANGE, pas=50, zero=True,
@@ -46,6 +46,8 @@ CHAMPS_METEO = {
                        note=_MAILLE + " Moyenne de l'heure qui se termine."),
 }
 VENTS = {"meteo_vent": ("u10", "v10"), "meteo_vent100": ("u100", "v100")}
+_COUVERT_VENT = ("Vent à 1,5 m du sol, en part du vent à 100 m, quand il vient de la direction choisie. "
+                 "48 % en terrain ouvert. Hauteur et densité des arbres, lisières comprises.")
 CHAMPS_TERRAIN = {
     "arbres_type": dict(groupe=ARBRES, nom="Type de forêt", unite="", dec=0,
                         note="BD Forêt V2, au pas de 25 m. « Ouvert » : ni forêt ni bois."),
@@ -53,12 +55,21 @@ CHAMPS_TERRAIN = {
                          note="Part de la surface sous des arbres de plus de 3 m, dans un rayon de 20 m (LiDAR HD)."),
     "arbres_amont": dict(groupe=ARBRES, nom="Couvert à 100 m, par direction", unite="%", dec=0, couleurs=VERT,
                          min=0, max=100, vues=SECTEURS,
-                         note="Même mesure à 100 m, dans la direction choisie : c'est ce qui freine le vent qui en vient."),
+                         note="Même mesure à 100 m, dans la direction choisie. Sert à l'air sous les arbres."),
+    "arbres_vent_ete": dict(groupe=ARBRES, nom="Vent restant sous les arbres, été", unite="%", dec=0, couleurs=VERT[::-1],
+                            min=0, max=50, vues=SECTEURS, note=_COUVERT_VENT + " Feuillus en feuilles."),
+    "arbres_vent_hiver": dict(groupe=ARBRES, nom="Vent restant sous les arbres, hiver", unite="%", dec=0,
+                              couleurs=VERT[::-1], min=0, max=50, vues=SECTEURS,
+                              note=_COUVERT_VENT + " Feuillus sans feuilles."),
     "relief_altitude": dict(groupe=RELIEF, nom="Altitude", unite="m", dec=0, couleurs=BRUN,
                             note="Moyenne du terrain (LiDAR HD ou RGE ALTI) sur 25 m."),
     "relief_horizon": dict(groupe=RELIEF, nom="Hauteur de l'horizon, par direction", unite="°", dec=1, couleurs=BRUN,
                            min=0, max=15, sature_max=True, vues=SECTEURS,
                            note="Angle sous lequel le relief cache le ciel et le soleil bas, moyen sur 45°. Sans les arbres."),
+    "relief_vent": dict(groupe=RELIEF, nom="Effet du relief sur le vent", unite="×", dec=2, couleurs=BLEU,
+                        min=0.2, max=1.6, vues=SECTEURS,
+                        note="Quand le vent vient de la direction choisie. Plus de 1 : accéléré (crête). "
+                             "Moins de 1 : freiné ou abrité."),
     "relief_ciel": dict(groupe=RELIEF, nom="Ciel visible", unite="%", dec=0, couleurs=BRUN[::-1], min=90, max=100,
                         sature_min=True, note="Part du ciel non cachée par le relief. Sans les arbres."),
 }
@@ -103,12 +114,13 @@ def champ_terrain(couches, couche, vue) -> np.ndarray:
         return couches["altitude"]
     if couche == "relief_ciel":
         return 100 * couches["svf"]
-    a = couches["couvert_amont" if couche == "arbres_amont" else "horizon"]
+    a = couches[{"arbres_amont": "couvert_amont", "relief_horizon": "horizon", "relief_vent": "f_relief",
+                 "arbres_vent_ete": "couvert_ete", "arbres_vent_hiver": "couvert_hiver"}[couche]]
     if vue != "dir_moyenne":
         n, d = len(a), int(vue[4:]) * 45
         ecart = np.abs((np.arange(n) * 360 / n - d + 180) % 360 - 180)
         a = a[ecart < (1 if n == 8 else 22.5)]
-    return a.mean(0) * (100 if couche == "arbres_amont" else 1)
+    return a.mean(0, dtype="float32") * (100 if couche.startswith("arbres") else 1)
 
 
 def champ_meteo(serie, couche, heure):

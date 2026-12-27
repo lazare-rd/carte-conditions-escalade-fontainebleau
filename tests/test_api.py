@@ -88,10 +88,10 @@ def test_point_et_hors_zone(client, monde):  # noqa: F811
     lat, lon = grille.points(monde[0], 2154)
     d = client.get("/api/point", params={"lat": lat[40], "lon": lon[40]}).json()
     n = len(d["heures"])
-    assert np.shape(d["par_face"]["score"]) == (n, 5) and len(d["vent"]["f_amont"]) == n
+    assert np.shape(d["par_face"]["score"]) == (n, 5) and len(d["vent"]["f_couvert"]) == n
     # Le vent d'une face est bien le produit des facteurs affichés.
     v, k = d["vent"], n // 2
-    produit = v["arome"][k] * v["f_reduction"] * v["f_local"][k] * v["f_amont"][k] * v["f_relief"][k]
+    produit = v["arome"][k] * v["f_relief"][k] * v["f_couvert"][k]
     assert v["local"][k] == pytest.approx(produit, abs=0.02)
     r = client.get("/api/coordonnees", params={"q": "43.6, 1.44"})
     assert r.status_code == 422 and "hors de la zone" in r.json()["detail"]
@@ -140,9 +140,9 @@ def test_valeur_sous_le_curseur(client, monde):  # noqa: F811
     maille = s.sel(heure=h).sel(lat=lat[40], lon=lon[40], method="nearest")
     assert lire("meteo_t")["valeur"] == pytest.approx(float(maille.t2m), abs=1e-3)
     assert lire("meteo_vent")["valeur"] == pytest.approx(float(np.hypot(maille.u10, maille.v10)), abs=1e-3)
-    assert lire("meteo_vent100")["valeur"] == pytest.approx(9)
+    assert lire("meteo_vent100")["valeur"] == pytest.approx(10)
     champ = donnees.champ_meteo(s, "meteo_vent100", h)
-    assert (champ[1] == 0).all() and (champ[2] == 9).all()          # la flèche suit le vent à 100 m
+    assert (champ[1] == 10).all() and (champ[2] == 0).all()          # la flèche suit le vent à 100 m
     assert lire("relief_altitude")["valeur"] == pytest.approx(couches["altitude"].ravel()[40], abs=1e-3)
     assert lire("arbres_type")["texte"]
     _, r = grille.dernier(client.cfg)

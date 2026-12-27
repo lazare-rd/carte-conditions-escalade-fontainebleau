@@ -1,7 +1,11 @@
 import numpy as np
 import pytest
 
-from bleau import terrain as t
+from bleau import terrain as t, vent
+
+
+def _type_mixte(c, e, r):
+    return np.full((round((e[3] - e[1]) / r), round((e[2] - e[0]) / r)), t.MIXTE, "uint8")
 
 
 def _horizon(mnt, res=5.0, z0=None):
@@ -72,13 +76,14 @@ def test_chaine_et_reprise(cfg, monkeypatch):
         y = np.arange(e[3] - res / 2, e[1], -res)
         if "MNT" in couche:
             return np.broadcast_to(((x - 600000) / 100)[None], (len(y), len(x))).astype("float32").copy()
-        if "602100" in map(str, e) and "panne" in etat:
+        if "602600" in map(str, e) and "panne" in etat:
             raise t.ErreurTerrain("coupure")
         return np.broadcast_to(np.where(y > 6800500, 10.0, 0.0)[:, None], (len(y), len(x))).astype("float32").copy()
 
     etat = {"panne"}
     monkeypatch.setattr(t, "lire_raster", raster)
-    monkeypatch.setattr(t, "lire_type", lambda c, e, r: np.full((40, 40), t.MIXTE, "uint8"))
+    monkeypatch.setattr(t, "lire_type", _type_mixte)
+    monkeypatch.setattr(t, "dates_vol", lambda c, e: {("2024-01-27", "2024-03-20"): 2})
     with pytest.raises(t.ErreurTerrain):
         t.construire(cfg)
     etat.clear()
@@ -93,6 +98,33 @@ def test_chaine_et_reprise(cfg, monkeypatch):
     assert c["altitude"][0, -1] == pytest.approx(19.875, abs=0.01)
     assert c["couvert_local"][0, 5] == 1 and c["couvert_local"][-1, 5] == 0       # nord couvert
     assert (c["type"] == t.MIXTE).all()
+    # Vent : pente régulière donc relief neutre, forêt au nord, plaine au sud.
+    assert c["f_relief"].shape == (24, 40, 80) and abs(c["f_relief"] - 1).max() < 0.02
+    hiver, ete = c["couvert_hiver"][:, 2].mean(), c["couvert_ete"][:, 2].mean()
+    assert ete < hiver < 0.2 and c["couvert_ete"][12, -3].mean() == pytest.approx(0.482, abs=0.005)
+    assert "sans feuilles pour 2 dalles sur 2" in (d / "vol_lidar.txt").read_text()
+    # Réglage changé : refusé tant que les couches ne sont pas refaites, sans rien retélécharger.
+    cfg["vent"]["relief"]["abri"] = 0.3
+    with pytest.raises(t.ErreurTerrain, match="Réglages du vent modifiés"):
+        t.charger(cfg)
+    appels.clear()
+    vent.construire(cfg, "pilote")
+    assert not appels and t.charger(cfg)["altitude"].shape == (40, 80)
+
+
+def test_saison_du_vol():
+    assert "en feuilles" in t.signaler_vol({("2024-07-01", "2024-07-02"): 3})
+    assert "inconnues" in t.signaler_vol({})
+
+
+def test_canopee():
+    mnh = np.zeros((300, 300), "float32")
+    mnh[:, 150:] = 20.0
+    mnh[:, 290:] = np.nan
+    h, fc, pix = t.calcul_canopee(mnh, 1.0, 100, 10, 10, 10, 25.0, 3.0)
+    assert h[0, 0] == 0 and h[0, 9] == pytest.approx(20.05, abs=0.06) and fc[0, 0] == 0 and fc[0, 9] == 1
+    assert pix[0].tolist() == [0] * 5 + [1] * 5
+    assert fc[0, 4] == pytest.approx(1 - fc[0, 5], abs=0.01) and 0.3 < fc[0, 4] < 0.5
 
 
 def test_lidar_absent_a_l_est(cfg, monkeypatch):
@@ -113,7 +145,8 @@ def test_lidar_absent_a_l_est(cfg, monkeypatch):
         return a
 
     monkeypatch.setattr(t, "lire_raster", raster)
-    monkeypatch.setattr(t, "lire_type", lambda c, e, r: np.full((40, 40), t.MIXTE, "uint8"))
+    monkeypatch.setattr(t, "lire_type", _type_mixte)
+    monkeypatch.setattr(t, "dates_vol", lambda c, e: {("2024-01-27", "2024-03-20"): 2})
     t.construire(cfg)
     c = t.charger(cfg)
     assert (c["altitude"][:, :38] == 0).all() and c["altitude"].min() >= 0 and (c["altitude"][:, 40:] == 7).all()

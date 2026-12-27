@@ -3,7 +3,8 @@
 Convention : tout est en UTC. t2m, hr, u10, v10, u100, v100 sont instantanés à `heure`.
 pluie (mm), ssrd et strd (W/m²) portent sur l'heure qui SE TERMINE à `heure` ;
 ils sont donc absents (NaN) à l'échéance 0.
-u100 et v100 sont facultatifs : NaN tant qu'ils ne sont pas connus, sans bloquer le calcul.
+u100 et v100 arrivent parfois après le reste : NaN en attendant, sans bloquer l'archivage. Le calcul,
+lui, s'arrête s'ils manquent.
 """
 from __future__ import annotations
 
@@ -20,7 +21,9 @@ UNITES = {"t2m": "°C", "hr": "%", "u10": "m/s", "v10": "m/s", "pluie": "mm",
           "ssrd": "W/m²", "strd": "W/m²", "alt": "m", "u100": "m/s", "v100": "m/s"}
 INSTANTANES = ("t2m", "hr", "u10", "v10")
 MOYENS = ("pluie", "ssrd", "strd")
-FACULTATIFS = ("u100", "v100")                   # instantanés, pas encore lus par le modèle
+VENT100 = ("u100", "v100")                       # instantanés, référence du vent local
+VENT100_ABSENT = ("Vent AROME à 100 m absent : le vent local ne peut pas être calculé. Relancez "
+                  "`python -m bleau.cli telecharger` (Open-Meteo le publie parfois un peu après le reste)")
 # À échéance égale, le GRIB d'origine passe avant la copie Open-Meteo.
 PRIORITE = {"meteofrance": 0, "import": 1, "openmeteo": 2}
 
@@ -50,7 +53,7 @@ def construire_run(run, champs: dict, alt: xr.DataArray, source: str) -> xr.Data
             blocs.append(vide if v is None else np.asarray(v))
         return np.stack(blocs)
 
-    var = {n: pile(n) for n in (*INSTANTANES, *FACULTATIFS, "pluie", "ssrd")}
+    var = {n: pile(n) for n in (*INSTANTANES, *VENT100, "pluie", "ssrd")}
     var["hr"] = np.clip(var["hr"], 0, 100)
     moyennes = [e for e in ech if e > ech[0]]
     if all(e in champs.get("strd", {}) for e in moyennes):
@@ -99,7 +102,7 @@ def ecrire(ds: xr.Dataset, chemin: Path) -> Path:
 def lire(chemin: Path) -> xr.Dataset:
     with xr.open_dataset(chemin) as f:
         ds = f.load()
-    for n in FACULTATIFS:                        # run archivé avant l'ajout de ces variables
+    for n in VENT100:                        # run archivé avant l'ajout de ces variables
         if n not in ds:
             ds[n] = xr.full_like(ds.u10, np.nan)
     return ds
@@ -138,17 +141,17 @@ def serie(cfg, debut=None, fin=None) -> xr.Dataset:
     f = pd.Timestamp(fin) if fin is not None else max(pd.Timestamp(r.heure.values[-1]) for r in runs)
     heures = pd.date_range(d, f, freq="h")
     forme = (len(heures), *ref.t2m.shape[1:])
-    var = {n: np.full(forme, np.nan, "float32") for n in (*INSTANTANES, *MOYENS, *FACULTATIFS)}
-    ech = {g: np.full(len(heures), 999, "int16") for g in ("instantanes", "moyens", "facultatifs")}
+    var = {n: np.full(forme, np.nan, "float32") for n in (*INSTANTANES, *MOYENS, *VENT100)}
+    ech = {g: np.full(len(heures), 999, "int16") for g in ("instantanes", "moyens", "vent100")}
     brut = np.zeros(len(heures), bool)
     for r in runs:
         pos = heures.get_indexer(pd.DatetimeIndex(r.heure.values))
         for groupe, noms, mini in (("instantanes", INSTANTANES, 0), ("moyens", MOYENS, 1),
-                                   ("facultatifs", FACULTATIFS, 0)):
+                                   ("vent100", VENT100, 0)):
             premiere = int(r.echeance[0])
             e = r.echeance.values
             ok = (pos >= 0) & (e >= (mini and premiere + 1))
-            if groupe == "facultatifs":          # un run sans ces champs laisse la place aux autres
+            if groupe == "vent100":          # un run sans ces champs laisse la place aux autres
                 ok &= np.all([np.isfinite(r[n].values).all((1, 2)) for n in noms], axis=0)
             ok[ok] = e[ok] < ech[groupe][pos[ok]]
             for n in noms:

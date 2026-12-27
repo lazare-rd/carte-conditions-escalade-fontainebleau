@@ -120,7 +120,7 @@ def completer_vent100(cfg, jours=None, maintenant=None) -> int:
 
     Météo-France ne le publie que dans le paquet HP1, de 800 Mo par tranche de 6 h ; Open-Meteo
     copie le même champ en deux petits fichiers. Un run absent est repris au passage suivant.
-    Champ facultatif : une panne d'Open-Meteo est signalée mais n'arrête rien.
+    Une panne d'Open-Meteo est signalée sans arrêter l'archivage ; c'est `calculer` qui s'arrête si le vent manque.
     """
     maintenant = maintenant or pd.Timestamp.now("UTC").tz_localize(None)
     limite = maintenant - pd.Timedelta(days=jours or cfg["amorcage"]["jours"])

@@ -8,6 +8,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 from matplotlib.colors import LinearSegmentedColormap, ListedColormap
 from matplotlib.patches import Patch
 
@@ -90,20 +91,21 @@ def images(cfg, zone="pilote"):
     return [a, b]
 
 
-def carte_vent(cfg, zone="pilote", force=5.0):
-    """Vent au niveau du bloc (dessus) pour un vent d'ouest et un vent de nord-est uniformes."""
+def carte_vent(cfg, zone="pilote", force=8.0, date=None):
+    """Vent au niveau du bloc (dessus) pour un vent à 100 m uniforme, d'ouest puis de nord-est."""
     from . import forcages as fo
     c, dossier = t.charger(cfg, zone), cfg["chemins"]["donnees"] / "terrain" / zone
     forme, n = c["altitude"].shape, c["altitude"].size
     lieu = {k: c[k].reshape(-1, n) if c[k].ndim == 3 else c[k].ravel() for k in t.COUCHES}
+    date = date or pd.Timestamp.now()
     panneaux, r = [], {}
     for nom, az in (("ouest", 270), ("nord-est", 45)):
         a = np.radians(az)
-        v = fo.vent(np.full(n, -force * np.sin(a)), np.full(n, -force * np.cos(a)), lieu, cfg)
+        v = fo.vent(np.full(n, -force * np.sin(a)), np.full(n, -force * np.cos(a)), lieu, date, cfg)
         r[nom] = v["u_loc"][0].reshape(forme)
         panneaux.append((f"Vent de {nom}" if nom != "ouest" else "Vent d'ouest", r[nom], {
             "cmap": BLEU, "vmin": 0, "vmax": 0.4 * force,           # au-delà : plaine, sans intérêt ici
-            "unite": f"m/s au niveau du bloc, pour {force:g} m/s à 10 m (saturé à {0.4 * force:g})"}))
+            "unite": f"m/s au niveau du bloc, pour {force:g} m/s à 100 m (saturé à {0.4 * force:g})"}))
     return _planche(tuple(int(x) for x in c["emprise"]), panneaux, dossier / "carte_vent.png"), r
 
 

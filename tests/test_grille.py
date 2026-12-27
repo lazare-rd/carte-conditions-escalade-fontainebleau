@@ -19,6 +19,9 @@ def monde(cfg, monkeypatch):
     c["couvert_local"] = g.uniform(0, 1, (8, 12))
     c["couvert_amont"] = g.uniform(0, 1, (8, 8, 12))
     c["horizon"] = g.uniform(0, 12, (36, 8, 12))
+    c["f_relief"], c["deviation"] = g.uniform(0.3, 1.5, (24, 8, 12)), g.uniform(-20, 20, (24, 8, 12))
+    c["couvert_ete"] = g.uniform(0.03, 0.2, (24, 8, 12))
+    c["couvert_hiver"] = c["couvert_ete"] * 2
     c["type"] = g.integers(0, 4, (8, 12)).astype("uint8")
     c["altitude"] = g.uniform(70, 140, (8, 12))
     c["svf"] = terrain.ciel_visible(c["horizon"])
@@ -75,6 +78,20 @@ def test_reprise_refusee_si_meteo_ou_parametres_changent(cfg, monde):
     assert grille.calculer(cfg)["repris_de"] is not None
     cfg["rocher"]["Wmax"] = 0.2
     assert grille.calculer(cfg)["repris_de"] is None
+
+
+def test_arret_si_le_vent_a_100m_manque(cfg, monde):
+    _, s = monde
+    grille.calculer(cfg)
+    s.u100[7] += 1                                                   # le vent passé compte dans la reprise
+    assert grille.calculer(cfg)["repris_de"] is None
+    s.u100[-3:] = np.nan
+    with pytest.raises(ValueError, match="100 m absent.*3, de 13/02 21:00 à 13/02 23:00"):
+        grille.calculer(cfg)
+    # Trou plus ancien que l'historique utile : la série est seulement raccourcie.
+    s.u100[-3:], s.u100[5] = 5.0, np.nan
+    cfg["amorcage"]["jours"] = 2
+    assert grille.calculer(cfg)["debut_simulation"] == "2026-02-10T06:00:00"
 
 
 def test_segment_apres_le_dernier_trou():

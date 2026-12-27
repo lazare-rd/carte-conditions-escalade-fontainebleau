@@ -72,7 +72,7 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
 
     @lru_cache(2)
     def _serie(_cle):
-        return grille.segment_continu(archive.serie(cfg))
+        return grille.segment_continu(archive.serie(cfg), vent100=False)
 
     def serie():
         return _serie(_cle_serie())
@@ -200,7 +200,9 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
     def point(lat: float, lon: float):
         localiser(lat, lon)
         m, _ = resultat()
-        d = simulation.simuler_point(cfg, serie(), couches(), lat, lon)
+        s = serie()
+        grille.verifier_vent100(s, cfg["amorcage"]["jours"])
+        d = simulation.simuler_point(cfg, grille.segment_continu(s), couches(), lat, lon)
         d = d.sel(heure=[h for h in np.array(m["heures"], "datetime64[ns]") if h in d.heure.values])
         # Composantes et états : départ le plus pessimiste, comme la couleur de la carte.
         pire = d.score.argmin("depart")
@@ -222,8 +224,8 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
                       "rosee": _liste(point_de_rosee(d.air_ea.values)), "pluie": _liste(d.air_pluie),
                       "pluie_sol": _liste(d.pluie_sol), "ssrd": _liste(d.air_ssrd), "strd": _liste(d.air_strd)},
             "vent": {"arome": _liste(d.vitesse), "origine": _liste(d.origine, 0), "local": _liste(d.u_site),
-                     "f_reduction": cfg["vent"]["reduction"], "f_local": _liste(d.f_local),
-                     "f_amont": _liste(d.f_amont), "f_relief": _liste(d.f_relief)},
+                     "origine_locale": _liste(d.origine_locale, 0),
+                     "f_relief": _liste(d.f_relief), "f_couvert": _liste(d.f_couvert)},
             "soleil": {"visible": [None if np.isnan(v) else bool(v) for v in d.soleil_visible.values],
                        "tau_direct": _liste(d.tau_direct), "tau_diffus": _liste(d.tau_diffus)},
             "score_v0": _liste(d.score_v0),

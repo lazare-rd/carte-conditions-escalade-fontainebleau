@@ -8,7 +8,7 @@ from pyproj import Transformer
 
 from . import forcages as fo
 from . import rocher, terrain
-from .meteo.archive import FACULTATIFS
+from .meteo.archive import VENT100, VENT100_ABSENT
 from .meteo.interpolation import Bilineaire, forcages as interpoler
 from .physique import es_kpa
 
@@ -45,8 +45,8 @@ def forcer(k, met, heures, lieu, lat, lon, reservoir, cfg):
     haut, azi = fo.soleil(h, lat, lon)
     ssrd, strd, t = met["ssrd"][k], met["strd"][k], m("t")
     r = fo.rayonnement(ssrd, haut, azi, h, lieu, cfg)
-    v = fo.vent(m("u10"), m("v10"), lieu, cfg)
-    evap = fo.penman(t, m("ea"), v["vitesse"], ssrd, strd)
+    v = fo.vent(m("u100"), m("v100"), lieu, h, cfg)
+    evap = fo.penman(t, m("ea"), np.hypot(m("u10"), m("v10")), ssrd, strd)   # formule établie pour 10 m
     sol, reservoir = fo.sous_couvert(met["pluie"][k], reservoir, evap, lieu, h, cfg)
     return {**v, **{n: r[n] for n in ("sw", "direct_normal", "tau_direct", "tau_diffus", "soleil_visible")},
             "lw": fo.infrarouge(strd, t, lieu), "pluie_sol": sol, "pluie": fo.pluie_faces(sol, v, cfg),
@@ -91,8 +91,9 @@ def simuler_point(cfg, serie: xr.Dataset, couches, lat, lon, n_pas=None, **chang
     heures = pd.DatetimeIndex(serie.heure.values)
     for n, v in met.items():
         debut = 1 if n in ("pluie", "ssrd", "strd") else 0
-        if n not in FACULTATIFS and np.isnan(v[debut:]).any():
-            raise ValueError(f"Série météo incomplète ({n}) : {serie.attrs.get('heures_manquantes')}")
+        if np.isnan(v[debut:]).any():
+            raise ValueError(VENT100_ABSENT if n in VENT100 else
+                             f"Série météo incomplète ({n}) : {serie.attrs.get('heures_manquantes')}")
     air, met = met, fo.air_foret(met, heures, lieu, cfg)        # `air` : AROME, pour V0 et l'affichage
     p, s = rocher.parametres(cfg, **change), rocher.parametres_score(cfg)
     n_pas = n_pas or round(3600 / cfg["rocher"]["pas_s"])
@@ -146,7 +147,7 @@ def simuler_point(cfg, serie: xr.Dataset, couches, lat, lon, n_pas=None, **chang
     vide = lambda a: np.concatenate([np.full((1, *a.shape[1:]), np.nan), a])
     for n in ("sw", "lw", "u_loc", "pluie", "f_face"):
         ds[f"{n}_face"] = (dims[1:], vide(np.stack([f[n][:, 0] for f in par_heure])))
-    for n in ("u_site", "vitesse", "origine", "f_local", "f_amont", "f_relief", "pluie_sol", "direct_normal",
+    for n in ("u_site", "vitesse", "origine", "origine_locale", "f_relief", "f_couvert", "pluie_sol", "direct_normal",
               "tau_direct", "tau_diffus", "soleil_visible"):
         ds[n] = ("heure", vide(np.array([float(f[n][0]) for f in par_heure])))
     for n, v in met.items():
