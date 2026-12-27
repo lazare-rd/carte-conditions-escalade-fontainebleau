@@ -153,6 +153,65 @@ def test_openmeteo_corrige_la_conversion_du_rayonnement():
     assert 3600 * 3600 / 1e7 * openmeteo.CORRECTION_SSRD == pytest.approx(1.0)
 
 
+def test_vent_100m_importe_s_il_est_present(tmp_path, cfg):
+    f = c.ecrire_run(tmp_path / "r.grib")
+    assert grib.importer(f, cfg).u100.isnull().all()
+    with open(f, "ab") as g:
+        for e in range(5):
+            c.message(g, "100u", e, e, 8.0)
+            c.message(g, "100v", e, e, -2.0)
+    ds = grib.importer(f, cfg)
+    np.testing.assert_allclose(ds.u100, 8, atol=1e-3)
+    np.testing.assert_allclose(ds.v100, -2, atol=1e-3)
+    np.testing.assert_allclose(ds.u10, 3, atol=1e-3)
+
+
+def test_serie_vent_100m_pris_dans_un_autre_run(cfg):
+    """Le run le plus récent n'a pas encore le vent à 100 m : celui du précédent sert."""
+    for h in ("00", "03"):
+        ds = _run(f"2026-01-01T{h}", 10)
+        if h == "00":
+            ds["u100"][:], ds["v100"][:] = 5, 0
+        archive.ecrire(ds, archive.chemin_run(cfg, ds.attrs["run"], "openmeteo"))
+    s = archive.serie(cfg)
+    assert (s.u100[:7] == 5).all() and s.u100[7:].isnull().all()
+    assert s.attrs["heures_manquantes"] == ["2026-01-01T00:00:00"]       # facultatif : pas un trou
+
+
+def _run_zone(cfg, run):
+    _, lat, _, lon = openmeteo._indices(cfg)
+    f = lambda x: xr.DataArray(np.full((len(lat), len(lon)), float(x)), dims=("lat", "lon"), coords={"lat": lat, "lon": lon})
+    champs = {n: {e: f(1) for e in range(4)} for n in ("t2m", "hr", "u10", "v10", "pluie", "ssrd", "nebulosite")}
+    ds = archive.construire_run(pd.Timestamp(run), champs, f(100), "meteofrance")
+    return archive.ecrire(ds, archive.chemin_run(cfg, run, "meteofrance"))
+
+
+def test_completer_vent_100m(cfg, monkeypatch):
+    complet, tardif, panne = (_run_zone(cfg, f"2026-01-01T{h}") for h in ("00", "03", "06"))
+    with xr.open_dataset(complet) as d:                                    # archive d'avant l'ajout
+        ancien = d.load().drop_vars(["u100", "v100"])
+    ancien.to_netcdf(complet)
+
+    def lire(_, chemin, sl):
+        if "0300Z" in chemin:
+            raise FileNotFoundError(chemin)
+        if "0600Z" in chemin:
+            raise OSError("réseau")
+        forme = tuple(s.stop - s.start for s in sl)
+        return np.broadcast_to(np.arange(4.0) + (10 if "_u_" in chemin else 20), (*forme, 4))
+
+    monkeypatch.setattr(openmeteo, "_fs", lambda: None)
+    monkeypatch.setattr(openmeteo, "_lire", lire)
+    quand = pd.Timestamp("2026-01-01T09:00")
+    assert openmeteo.completer_vent100(cfg, maintenant=quand) == 1
+    ds = archive.lire(complet)
+    assert ds.u100[:, 0, 0].values.tolist() == [10, 11, 12, 13] and ds.v100[2, 3, 3] == 22
+    assert ds.u10.equals(ancien.u10) and ds.attrs["source"] == "meteofrance"
+    assert archive.lire(tardif).u100.isnull().all() and archive.lire(panne).u100.isnull().all()
+    monkeypatch.setattr(openmeteo, "_lire", lambda _, chemin, sl: lire(_, chemin.replace("0300Z", ""), sl))
+    assert openmeteo.completer_vent100(cfg, maintenant=quand) == 1         # repris au passage suivant
+
+
 def test_liste_meilleure_source_en_dernier(cfg):
     for src in ("meteofrance", "openmeteo"):
         archive.ecrire(_run("2026-01-01T00", 1, src), archive.chemin_run(cfg, "2026-01-01T00", src))

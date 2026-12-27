@@ -136,7 +136,7 @@ def _serie(n=48, pluie_h=(3, 4), t=6.0, hr=75.0):
     lat, lon = np.array([48.3, 48.5]), np.array([2.5, 2.8])
     f = lambda v: (("heure", "lat", "lon"), np.broadcast_to(np.asarray(v, float).reshape(-1, 1, 1), (n, 2, 2)).copy())
     h = heures.hour.values
-    return xr.Dataset({"t2m": f(t), "hr": f(hr), "u10": f(6.0), "v10": f(0.0),
+    return xr.Dataset({"t2m": f(t), "hr": f(hr), "u10": f(6.0), "v10": f(0.0), "u100": f(0.0), "v100": f(9.0),
                        "pluie": f(np.isin(np.arange(n), pluie_h) * 3.0),
                        "ssrd": f(np.clip(350 * np.sin((h - 7) / 10 * np.pi), 0, None)), "strd": f(280.0),
                        "alt": (("lat", "lon"), np.full((2, 2), 100.0))},
@@ -168,6 +168,15 @@ def test_point_hors_zone_et_serie_trouee():
     s.t2m[10] = np.nan
     with pytest.raises(ValueError, match="incomplète"):
         simulation.simuler_point(CFG, s, c, 48.42, 2.62)
+
+
+def test_vent_100m_facultatif_et_sans_effet_sur_le_score():
+    s, c = _serie(), _couches(lieu())
+    avec = simulation.simuler_point(CFG, s, c, 48.42, 2.62)
+    np.testing.assert_allclose(avec.air_v100, 9)
+    s["u100"][:], s["v100"][:] = np.nan, np.nan
+    sans = simulation.simuler_point(CFG, s, c, 48.42, 2.62)
+    np.testing.assert_array_equal(avec.score, sans.score)
 
 
 def test_air_sous_les_arbres():

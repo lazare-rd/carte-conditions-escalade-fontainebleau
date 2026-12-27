@@ -30,6 +30,9 @@ def _tableau(ds, titre):
     print(f"  {'variable':<8}{'unité':<8}{'min':>9}{'moyenne':>10}{'max':>9}   valeurs absentes")
     for n, u in archive.UNITES.items():
         v = ds[n].values
+        if np.isnan(v).all():
+            print(f"  {n:<8}{u:<8}{'–':>9}{'–':>10}{'–':>9}   {v.size}/{v.size}")
+            continue
         print(f"  {n:<8}{u:<8}{np.nanmin(v):>9.2f}{np.nanmean(v):>10.2f}{np.nanmax(v):>9.2f}"
               f"   {int(np.isnan(v).sum())}/{v.size}")
     vent = np.hypot(ds.u10, ds.v10)
@@ -65,15 +68,18 @@ def main(argv=None):
     zone = getattr(a, "zone", None) or cfg["emprise"]
     try:
         if a.cmd == "telecharger":
+            from .meteo.openmeteo import completer_vent100
             from .meteo.telechargement import telecharger_recents
             with _verrou(cfg):
                 faits = telecharger_recents(cfg, jours=a.jours)
-            print(f"{len(faits)} run(s) récents dans l'archive")
+                n = completer_vent100(cfg, a.jours)
+            print(f"{len(faits)} run(s) récents dans l'archive, vent à 100 m ajouté à {n} run(s)")
             return 0 if faits else 1
         if a.cmd == "amorcer":
-            from .meteo.openmeteo import amorcer
+            from .meteo.openmeteo import amorcer, completer_vent100
             with _verrou(cfg):
                 print(amorcer(cfg, a.jours))
+                print(f"Vent à 100 m ajouté à {completer_vent100(cfg, a.jours)} run(s)")
         elif a.cmd == "importer":
             from .meteo.grib import importer
             runs = archive.lister(cfg)

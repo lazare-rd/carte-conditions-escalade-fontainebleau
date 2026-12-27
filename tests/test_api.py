@@ -140,6 +140,9 @@ def test_valeur_sous_le_curseur(client, monde):  # noqa: F811
     maille = s.sel(heure=h).sel(lat=lat[40], lon=lon[40], method="nearest")
     assert lire("meteo_t")["valeur"] == pytest.approx(float(maille.t2m), abs=1e-3)
     assert lire("meteo_vent")["valeur"] == pytest.approx(float(np.hypot(maille.u10, maille.v10)), abs=1e-3)
+    assert lire("meteo_vent100")["valeur"] == pytest.approx(9)
+    champ = donnees.champ_meteo(s, "meteo_vent100", h)
+    assert (champ[1] == 0).all() and (champ[2] == 9).all()          # la flèche suit le vent à 100 m
     assert lire("relief_altitude")["valeur"] == pytest.approx(couches["altitude"].ravel()[40], abs=1e-3)
     assert lire("arbres_type")["texte"]
     _, r = grille.dernier(client.cfg)
