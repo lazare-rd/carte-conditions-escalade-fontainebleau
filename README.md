@@ -9,7 +9,9 @@ bloc qui se trouverait ici ? »
 > **Le grès humide est fragile.** Ce score ne remplace pas une vérification sur place : dans le
 > doute, ne grimpez pas. Le modèle n'a pas encore été validé par des observations de terrain.
 
-**Zone couverte :** 5 × 5 km autour de Franchard, Apremont, Barbizon et du Cuvier.
+**Zone couverte :** toute la forêt, 34 × 29 km, de Milly-la-Forêt à la Seine (Trois Pignons compris).
+Seuls les bois et leurs abords (50 m) sont colorés. À l'est de la longitude 2,81 (Thomery, Moret), la
+carte reste vide : l'IGN n'y publie pas encore la hauteur des arbres.
 
 - [Installer](#installer) · [Utiliser au quotidien](#utiliser-au-quotidien) ·
   [Lire la carte](#lire-la-carte) · [Comprendre un point](#comprendre-un-point)
@@ -20,7 +22,7 @@ bloc qui se trouverait ici ? »
 ## Installer
 
 Il faut Linux ou macOS (sous Windows : WSL), **Python 3.11 ou plus**, **Node.js 20.19 ou plus**
-(22.12 ou plus en version 22), git, une connexion internet et environ 2 Go de disque.
+(22.12 ou plus en version 22), git, une connexion internet et environ 6 Go de disque.
 L'installation a été vérifiée sous Linux seulement. Aucune clé ni aucun compte météo n'est nécessaire.
 
 **1. Récupérer le code** (dépôt privé : votre compte GitHub doit y avoir accès)
@@ -47,10 +49,11 @@ python3 -m venv .venv && .venv/bin/pip install -e .
 cd web && npm install && npm run build && cd ..
 ```
 
-**4. Préparer le terrain** : relief et forêt de l'IGN. Environ 160 Mo, une minute, une seule fois.
+**4. Préparer le terrain** : relief et forêt de l'IGN. Environ 6 Go transférés, 200 Mo conservés,
+20 minutes ou plus selon la connexion, une seule fois. En cas de coupure, relancez : le travail fait est gardé.
 
 ```bash
-.venv/bin/python -m bleau.cli terrain
+.venv/bin/python -m bleau.cli terrain --confirmer
 ```
 
 **5. Récupérer 14 jours de météo passée**, pour savoir combien d'eau contient le rocher. Environ 3 minutes.
@@ -70,7 +73,7 @@ conservé sur le disque.
 .venv/bin/python -m bleau.cli telecharger
 ```
 
-**2. Calculer les cartes** : moins de 30 secondes.
+**2. Calculer les cartes** : environ 10 minutes la première fois, puis 2 à 3 minutes.
 
 ```bash
 .venv/bin/python -m bleau.cli calculer
@@ -232,11 +235,11 @@ Tout est dans `config.yaml`, commenté. Relancez `calculer`, puis `servir`, apr�
 | `score: t_chaud_plein`, `t_chaud_nul` | votre tolérance à la chaleur |
 
 Les données sont dans `donnees/`, hors du dépôt. Les cartes d'anciennes prévisions s'effacent seules
-(les deux dernières sont gardées). Si vous supprimez ce dossier, refaites les étapes 4 et 5.
+(seule la dernière est gardée, 1,3 Go). Si vous supprimez ce dossier, refaites les étapes 4 et 5.
 **Vos observations y sont aussi**, dans `observations.sqlite` : c'est le seul fichier irremplaçable, sauvegardez-le.
 
-**Zone plus grande :** elle demande 5,9 Go de téléchargement, et l'interface n'affiche aujourd'hui
-que la zone pilote.
+**Zone plus petite, pour des essais rapides :** mettez `emprise: pilote` (5 × 5 km autour de Franchard
+et Apremont), puis lancez `terrain` (1 minute) et `calculer` (moins d'une minute).
 
 ## Dépannage
 
@@ -246,6 +249,8 @@ que la zone pilote.
 | « Serveur injoignable » | `servir` est arrêté : relancez-le |
 | « address already in use » | l'application tourne déjà, ou changez `serveur: port` |
 | « hors de la zone calculée » | le point est hors du cadre noir de la carte |
+| « La hauteur des arbres n'est pas publiée ici » | le point est à l'est de la longitude 2,81 : voir « Zone couverte » |
+| « Cartes calculées par une version précédente » | lancez `calculer` |
 | « Déjà en cours » | un autre téléchargement ou calcul tourne : attendez qu'il finisse |
 | Longs messages `HDF5-DIAG … No such file or directory` à propos d'un `.tmp` | sans gravité : HDF5 les affiche en créant un fichier, qui est bien écrit |
 | Prévision ancienne | lancez `telecharger`, `calculer`, puis rechargez la page |

@@ -84,7 +84,8 @@ def test_chaine_et_reprise(cfg, monkeypatch):
     etat.clear()
     appels.clear()
     d = t.construire(cfg)
-    assert len(appels) == 1, "le MNT et la première tuile ne sont pas repris"
+    # Les deux tuiles sont demandées ensemble : seule la première peut déjà être faite.
+    assert 1 <= len(appels) <= 2 and not any("MNT" in a for a in appels), "le MNT n'est pas repris"
     assert not list(d.glob("travail_*"))
     c = t.charger(cfg)
     assert c["altitude"].shape == (40, 80) and c["horizon"].shape == (36, 40, 80)
@@ -92,3 +93,39 @@ def test_chaine_et_reprise(cfg, monkeypatch):
     assert c["altitude"][0, -1] == pytest.approx(19.875, abs=0.01)
     assert c["couvert_local"][0, 5] == 1 and c["couvert_local"][-1, 5] == 0       # nord couvert
     assert (c["type"] == t.MIXTE).all()
+
+
+def test_lidar_absent_a_l_est(cfg, monkeypatch):
+    """Altitude reprise de RGE ALTI ; sans hauteur d'arbres, le pixel n'est pas calculé."""
+    from bleau import grille, simulation
+    cfg["terrain"]["pilote"] = [600000, 6800000, 602000, 6801000]
+    cfg["terrain"]["portee_horizon"] = 500
+
+    def raster(c, couche, e, res):
+        a = np.zeros((round((e[3] - e[1]) / res), round((e[2] - e[0]) / res)), "float32")
+        if couche == c["terrain"]["couche_mnt_secours"]:
+            a += 7
+        else:
+            bord = max(0, round((601000 - e[0]) / res))
+            a[:, bord:] = np.nan
+            if "MNT" in couche and bord < a.shape[1]:
+                a[:, max(0, bord - 1)] = -692                        # mélange fait par le serveur
+        return a
+
+    monkeypatch.setattr(t, "lire_raster", raster)
+    monkeypatch.setattr(t, "lire_type", lambda c, e, r: np.full((40, 40), t.MIXTE, "uint8"))
+    t.construire(cfg)
+    c = t.charger(cfg)
+    assert (c["altitude"][:, :38] == 0).all() and c["altitude"].min() >= 0 and (c["altitude"][:, 40:] == 7).all()
+    col = grille.actifs(c, cfg) % 80
+    assert col.max() < 44 and set(range(37)) <= set(col)
+    with pytest.raises(ValueError, match="hauteur des arbres"):
+        simulation.lieu_au_point(c, 601800, 6800500)
+
+
+def test_altitude_absente_partout_refusee(cfg, monkeypatch):
+    cfg["terrain"]["pilote"] = [600000, 6800000, 601000, 6801000]
+    monkeypatch.setattr(t, "lire_raster", lambda c, k, e, r: np.full(
+        (round((e[3] - e[1]) / r), round((e[2] - e[0]) / r)), np.nan, "float32"))
+    with pytest.raises(t.ErreurTerrain, match="Altitude absente"):
+        t.construire(cfg)

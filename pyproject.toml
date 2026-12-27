@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Conditions d'escalade heure par heure en forêt de Fontainebleau"
 requires-python = ">=3.11"
 dependencies = [
-  "numpy", "pandas", "xarray", "netcdf4", "cfgrib", "eccodes", "pyyaml", "requests",
+  "numpy", "scipy", "pandas", "xarray", "netcdf4", "cfgrib", "eccodes", "pyyaml", "requests",
   "omfiles", "fsspec", "s3fs", "rasterio", "geopandas", "pyproj", "pvlib", "numba",
   "fastapi", "uvicorn", "python-multipart", "matplotlib",
 ]

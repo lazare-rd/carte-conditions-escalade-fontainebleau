@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import io
+from functools import lru_cache
 
 import numpy as np
 from PIL import Image
+from pyproj import Transformer
 
 from . import rocher
 from .forcages import FACES
@@ -30,7 +32,7 @@ RAMPES = {"score": _rampe(SCORE), "vent": _rampe(VENT)}
 
 
 def choisir_vue(res, couche, vue, k):
-    """(valeurs 0-1 (ny, nx), motifs ou None) pour l'heure d'indice k."""
+    """(valeurs 0-1 par pixel actif, motifs ou None) pour l'heure d'indice k."""
     if couche == "score_v0":
         return res["score_v0"][k] / ECHELLE_SCORE, None
     if couche == "vent":
@@ -52,25 +54,65 @@ def choisir_vue(res, couche, vue, k):
     return s[f], m[f]
 
 
-def _agrandissement(forme):
-    return int(np.clip(4096 // max(forme), 3, 8))
+MAX_PIXELS = 12_000_000
 
 
-def image(res, couche, vue, k) -> bytes:
+@lru_cache(8)
+def _positions(emprise, crs, forme, vue, l, h):
+    """Indice à plat du pixel de la grille sous chaque pixel d'écran, -1 en dehors.
+
+    vue = (ouest, sud, est, nord) en degrés ; l'image est en projection Mercator, comme le fond.
+    """
+    versm = Transformer.from_crs(4326, 3857, always_xy=True)
+    (x0, x1), (y0, y1) = versm.transform([vue[0], vue[2]], [vue[1], vue[3]])
+    # Projection exacte sur une grille lâche, puis bilinéaire : erreur très inférieure au mètre.
+    n = 33
+    gx, gy = np.meshgrid(np.linspace(x0, x1, n), np.linspace(y1, y0, n))
+    lx, ly = Transformer.from_crs(3857, crs, always_xy=True).transform(gx, gy)
+    u, v = (np.arange(l) + 0.5) / l * (n - 1), (np.arange(h) + 0.5) / h * (n - 1)
+    i, j = np.minimum(v.astype(int), n - 2), np.minimum(u.astype(int), n - 2)
+    fv, fu = (v - i)[:, None], (u - j)[None]
+
+    def interpoler(a):
+        haut = a[i][:, j] * (1 - fu) + a[i][:, j + 1] * fu
+        bas = a[i + 1][:, j] * (1 - fu) + a[i + 1][:, j + 1] * fu
+        return haut * (1 - fv) + bas * fv
+
+    res = (emprise[2] - emprise[0]) / forme[1]
+    col = np.floor((interpoler(lx) - emprise[0]) / res).astype("int32")
+    lig = np.floor((emprise[3] - interpoler(ly)) / res).astype("int32")
+    dedans = (col >= 0) & (col < forme[1]) & (lig >= 0) & (lig < forme[0])
+    return np.where(dedans, lig * forme[1] + col, -1)
+
+
+def image(meta, res, couche, vue, k, cadre, l, h, densite=1.0) -> bytes:
+    """PNG de la partie visible, transparent là où rien n'est calculé.
+
+    densite : pixels de l'image par pixel d'écran CSS, pour garder des motifs lisibles.
+    """
     val, motifs = choisir_vue(res, couche, vue, k)
-    z = _agrandissement(val.shape)
-    rgb = RAMPES["vent" if couche == "vent" else "score"][np.round(val * 255).astype(int)]
-    rgb = rgb.repeat(z, 0).repeat(z, 1)
+    ny, nx = meta["forme"]
+    pos = _positions(tuple(meta["emprise"]), meta["crs"], (ny, nx), cadre, l, h)
+    # Dernière case : hors zone ou non calculé (indice -1).
+    couleur = np.zeros((ny * nx + 1, 4), "uint8")
+    idx = np.asarray(res["actifs"])
+    couleur[idx, :3] = RAMPES["vent" if couche == "vent" else "score"][np.round(val * 255).astype(int)]
+    couleur[idx, 3] = 255
+    rgb = couleur[pos]
     if motifs is not None:
-        y, x = np.ogrid[:rgb.shape[0], :rgb.shape[1]]
-        g = motifs.repeat(z, 0).repeat(z, 1)
-        cote = 2 * z
+        plein = np.zeros(ny * nx + 1, "uint8")
+        plein[idx] = motifs
+        g = plein[pos]
+        y, x = np.ogrid[:h, :l]
+        cote = max(4, round(7 * densite))
+        trait, point = max(1, round(densite)), max(2, round(2.4 * densite))
         # Mouillé : hachures blanches ; condensation : points blancs ; incertain : tirets verticaux noir et blanc.
-        rgb[((g & rocher.MOUILLE) > 0) & ((x + y) % cote < max(1, z // 4))] = 255
-        rgb[((g & rocher.CONDENSATION) > 0) & ((x + z) % cote < z // 2 + 1) & (y % cote < z // 2 + 1)] = 255
-        tiret, e = ((g & rocher.INCERTAIN) > 0) & (y % cote < z + z // 2), max(1, z // 3)
-        rgb[tiret & (x % (2 * cote) < e)] = 0
-        rgb[tiret & (x % (2 * cote) >= e) & (x % (2 * cote) < 2 * e)] = 255
+        blanc, noir = (255, 255, 255, 255), (0, 0, 0, 255)
+        rgb[((g & rocher.MOUILLE) > 0) & ((x + y) % cote < trait)] = blanc
+        rgb[((g & rocher.CONDENSATION) > 0) & (x % cote < point) & (y % cote < point)] = blanc
+        tiret = ((g & rocher.INCERTAIN) > 0) & (y % cote < 0.7 * cote)
+        rgb[tiret & (x % (2 * cote) < trait)] = noir
+        rgb[tiret & (x % (2 * cote) >= trait) & (x % (2 * cote) < 2 * trait)] = blanc
     f = io.BytesIO()
-    Image.fromarray(rgb).save(f, "PNG", compress_level=2)
+    Image.fromarray(rgb).save(f, "PNG", compress_level=1)
     return f.getvalue()

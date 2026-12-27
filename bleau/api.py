@@ -104,11 +104,15 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
                 "calcul": etat_calcul()}
 
     @app.get("/api/carte/{couche}/{vue}/{k}.png")
-    def carte(couche: str, vue: str, k: int):
+    def carte(couche: str, vue: str, k: int, ouest: float, sud: float, est: float, nord: float,
+              l: int, h: int, densite: float = 1.0):
         m, r = resultat()
         if couche not in rendu.COUCHES or vue not in rendu.VUES or not 0 <= k < len(m["heures"]):
             raise HTTPException(404, "Carte inconnue")
-        return Response(rendu.image(r, couche, vue, k), media_type="image/png",
+        if not (-180 <= ouest < est <= 180 and -85 <= sud < nord <= 85 and l > 0 and h > 0
+                and l * h <= rendu.MAX_PIXELS and 0.5 <= densite <= 4):
+            raise HTTPException(422, "Cadre de carte invalide")
+        return Response(rendu.image(m, r, couche, vue, k, (ouest, sud, est, nord), l, h, densite), media_type="image/png",
                         headers={"Cache-Control": "private, max-age=86400"})
 
     def localiser(lat, lon):

@@ -21,6 +21,9 @@ def lieu_au_point(couches, x, y) -> dict:
         raise ValueError("Point hors de la zone calculée")
     res = couches["transform"].a
     i, j = int((y1 - y) // res), int((x - x0) // res)
+    if not terrain.couvert_connu({n: couches[n][..., i:i + 1, j:j + 1] for n in ("couvert_local", "couvert_amont")}).all():
+        raise ValueError("La hauteur des arbres n'est pas publiée ici (LiDAR HD de l'IGN, à l'est de "
+                         "la longitude 2,81) : le modèle ne peut rien calculer")
     return {n: couches[n][..., i, j][..., None].astype("float64") if n != "type"
             else np.array([couches[n][i, j]]) for n in terrain.COUCHES}
 

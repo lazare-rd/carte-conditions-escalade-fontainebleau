@@ -30,6 +30,9 @@ def test_coordonnees_invalides(texte):
         coordonnees.lire(texte)
 
 
+CADRE = {"ouest": 2.57, "sud": 48.44, "est": 2.60, "nord": 48.46, "l": 90, "h": 60}
+
+
 @pytest.fixture
 def client(cfg, monde):  # noqa: F811
     grille.calculer(cfg)
@@ -41,10 +44,40 @@ def test_etat_et_cartes(client):
     assert len(e["coins"]) == 4 and e["heures"] and not e["calcul"]["en_cours"]
     for couche in rendu.COUCHES:
         for vue in rendu.VUES:
-            r = client.get(f"/api/carte/{couche}/{vue}/3.png")
-            assert Image.open(io.BytesIO(r.content)).size == (96, 64)
-    assert client.get("/api/carte/score_v1/dessus/9999.png").status_code == 404
-    assert client.get("/api/carte/autre/dessus/0.png").status_code == 404
+            r = client.get(f"/api/carte/{couche}/{vue}/3.png", params=CADRE)
+            assert Image.open(io.BytesIO(r.content)).size == (90, 60)
+    assert client.get("/api/carte/score_v1/dessus/9999.png", params=CADRE).status_code == 404
+    assert client.get("/api/carte/autre/dessus/0.png", params=CADRE).status_code == 404
+    for faux in ({"l": 10**5, "h": 10**5}, {"l": 0}, {"est": 2.0}, {"nord": 95}):
+        assert client.get("/api/carte/vent/sud/0.png", params={**CADRE, **faux}).status_code == 422
+
+
+def test_image_bien_placee():
+    """Chaque pixel d'écran montre le pixel de la grille qui le contient ; le reste est transparent."""
+    forme, emprise = (40, 60), (669000, 6815750, 670500, 6816750)
+    cadre = (2.580, 48.440, 2.606, 48.455)
+    actifs = np.arange(1200, 2400, dtype="int32")                   # moitié sud
+    v = (np.arange(1200) % 200).astype("uint8")
+    res = {"actifs": actifs, "score_v0": v[None]}
+    meta = {"forme": list(forme), "emprise": emprise, "crs": 2154}
+    im = np.array(Image.open(io.BytesIO(rendu.image(meta, res, "score_v0", "dessus", 0, cadre, 300, 260))))
+    from pyproj import Transformer
+    versm, l93 = Transformer.from_crs(4326, 3857, always_xy=True), Transformer.from_crs(3857, 2154, always_xy=True)
+    (x0, x1), (y0, y1) = versm.transform([cadre[0], cadre[2]], [cadre[1], cadre[3]])
+    vus = 0
+    for i in range(3, 260, 16):
+        for j in range(3, 300, 16):
+            x, y = l93.transform(x0 + (j + 0.5) / 300 * (x1 - x0), y1 - (i + 0.5) / 260 * (y1 - y0))
+            c, r = (x - emprise[0]) / 25, (emprise[3] - y) / 25
+            if min(c % 1, 1 - c % 1, r % 1, 1 - r % 1) < 0.02:
+                continue
+            dedans = 0 <= c < 60 and 20 <= r < 40
+            assert im[i, j, 3] == (255 if dedans else 0)
+            if dedans:
+                vus += 1
+                attendu = rendu.RAMPES["score"][round(v[int(r) * 60 + int(c) - 1200] / 200 * 255)]
+                assert np.abs(im[i, j, :3].astype(int) - attendu).max() <= 3
+    assert vus > 30
 
 
 def test_point_et_hors_zone(client, monde):  # noqa: F811

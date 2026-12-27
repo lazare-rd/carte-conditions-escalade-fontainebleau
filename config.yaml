@@ -6,6 +6,8 @@ zone:                    # degrés WGS84
   lon_min: 2.40
   lon_max: 2.85
 
+emprise: complete       # zone calculée et affichée : complete, ou pilote (5 x 5 km, essais rapides)
+
 chemins:
   donnees: donnees       # relatif à ce fichier
 
@@ -43,6 +45,7 @@ terrain:
   wms: https://data.geopf.fr/wms-r/wms
   wfs: https://data.geopf.fr/wfs/ows
   couche_mnt: IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93
+  couche_mnt_secours: ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES    # RGE ALTI, là où le LiDAR HD n'est pas publié
   couche_mnh: IGNF_LIDAR-HD_MNH_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93
   couche_foret: LANDCOVER.FORESTINVENTORY.V2:formation_vegetale
   resolution_mnt: 5      # m, demandée au serveur
@@ -135,8 +138,9 @@ score:
 grille:
   bloc_points: 40000     # points calculés ensemble ; borne la mémoire
   heures_passees: 24     # heures conservées avant le run, pour l'affichage
+  marge_foret: 50        # m, on calcule la forêt (BD Forêt) et ce qui l'entoure à cette distance
   etats_gardes: 4        # jours d'états sauvegardés pour la reprise
-  resultats_gardes: 2    # nombre de runs dont on garde les cartes
+  resultats_gardes: 1    # nombre de runs dont on garde les cartes (1,3 Go chacun sur toute la forêt)
 
 serveur:
   port: 8000             # toujours sur 127.0.0.1

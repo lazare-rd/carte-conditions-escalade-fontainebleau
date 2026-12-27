@@ -13,7 +13,8 @@ import logging
 import os
 import shutil
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from itertools import islice
 from pathlib import Path
 
 import numpy as np
@@ -24,6 +25,7 @@ from pyproj import Transformer
 from rasterio.features import rasterize
 from rasterio.io import MemoryFile
 from rasterio.transform import from_origin
+from scipy.ndimage import binary_dilation, distance_transform_edt
 
 log = logging.getLogger("bleau")
 OUVERT, FEUILLU, RESINEUX, MIXTE = 0, 1, 2, 3
@@ -226,20 +228,39 @@ def _charger_mnt(cfg, e, travail) -> np.ndarray:
     res, large = t["resolution_mnt"], _elargir(e, t["portee_horizon"])
     mnt = np.full((round((large[3] - large[1]) / res), round((large[2] - large[0]) / res)),
                   np.nan, "float32")
+    secours = 0
 
     def bloc(b):
         f = travail / f"mnt_{b[0]}_{b[1]}.npz"
         if not f.exists():
             _enregistrer(f, a=lire_raster(cfg, t["couche_mnt"], b, res))
-        return b, np.load(f)["a"]
+        a = np.load(f)["a"]
+        trou = np.isnan(a)
+        if trou.any():
+            # Au bord d'un trou, le serveur mélange altitude et valeur « absente » (-692 m vu).
+            trou = binary_dilation(trou, np.ones((3, 3)), iterations=5)
+            f = travail / f"alti_{b[0]}_{b[1]}.npz"
+            if not f.exists():
+                _enregistrer(f, a=lire_raster(cfg, t["couche_mnt_secours"], b, res))
+            a = np.where(trou, np.load(f)["a"], a)
+        return b, a, trou.sum()
 
     with ThreadPoolExecutor(3) as ex:
-        for b, a in ex.map(bloc, tuiles(large, 5000)):
+        for b, a, n in ex.map(bloc, tuiles(large, 5000)):
+            secours += n
             i, j = round((large[3] - b[3]) / res), round((b[0] - large[0]) / res)
             mnt[i:i + a.shape[0], j:j + a.shape[1]] = a
+    trou = np.isnan(mnt)
+    if trou.any() and not trou.all():
+        # Raccords de dalles : une ligne ou deux de pixels de 5 m, reprises du voisin.
+        d, (i, j) = distance_transform_edt(trou, return_indices=True)
+        mnt = np.where(d <= 2, mnt[i, j], mnt)
     manque = np.isnan(mnt).mean()
     if manque:
-        raise ErreurTerrain(f"MNT LiDAR HD absent sur {manque:.1%} de la zone et de sa marge")
+        raise ErreurTerrain(f"Altitude absente sur {manque:.1%} de la zone et de sa marge")
+    if secours:
+        log.warning("LiDAR HD absent sur %.1f %% de la zone et de sa marge : altitude prise dans RGE ALTI",
+                    100 * secours / mnt.size)
     return mnt
 
 
@@ -261,30 +282,38 @@ def construire(cfg, zone="pilote") -> Path:
         e_mnh = _elargir(tu, t["rayon_amont"])
         return tu, f, lire_raster(cfg, t["couche_mnh"], e_mnh, t["resolution_mnh"]), lire_type(cfg, tu, res)
 
-    with ThreadPoolExecutor(3) as ex:
-        # Par paquets, pour ne pas accumuler les rasters en mémoire sur la grande zone.
-        for k in range(0, len(liste), 6):
-            for tu, f, mnh, typ in ex.map(sources, liste[k:k + 6]):
-                fait += 1
-                if mnh is None:
-                    continue
-                lig, col, forme = _centres(tu, res, e_mnt, t["resolution_mnt"])
-                # Altitude : moyenne du MNT dans le pixel.
-                q = round(res / t["resolution_mnt"])
-                i, j = round((e_mnt[3] - tu[3]) / t["resolution_mnt"]), round((tu[0] - e_mnt[0]) / t["resolution_mnt"])
-                alt = mnt[i:i + forme[0] * q, j:j + forme[1] * q].reshape(forme[0], q, forme[1], q).mean((1, 3))
-                hor = calcul_horizon(mnt, float(t["resolution_mnt"]), lig, col,
-                                     alt.ravel().astype("float64") + t["hauteur_oeil"], t["azimuts"],
-                                     float(t["depart_horizon"]), float(t["portee_horizon"]))
-                e_mnh = _elargir(tu, t["rayon_amont"])
-                lig, col, _ = _centres(tu, res, e_mnh, t["resolution_mnh"])
-                local, amont = calcul_couvert(np.nan_to_num(mnh) > t["seuil_arbre"], ~np.isnan(mnh),
-                                              float(t["resolution_mnh"]), lig, col,
-                                              float(t["rayon_local"]), float(t["rayon_amont"]))
-                _enregistrer(f, altitude=alt, horizon=hor.reshape(-1, *forme),
-                             svf=ciel_visible(hor).reshape(forme), couvert_local=local.reshape(forme),
-                             couvert_amont=amont.reshape(8, *forme), type=typ)
-                log.info("Tuile %d/%d (%s)", fait, len(liste), f.stem)
+    def recues(ex):
+        """Tuiles reçues, avec 8 demandes en vol au plus : le serveur est lent, la mémoire reste bornée."""
+        reste, en_vol = iter(liste), set()
+        while True:
+            en_vol |= {ex.submit(sources, tu) for tu in islice(reste, 8 - len(en_vol))}
+            if not en_vol:
+                return
+            finies, en_vol = wait(en_vol, return_when=FIRST_COMPLETED)
+            yield from (f.result() for f in finies)
+
+    with ThreadPoolExecutor(8) as ex:
+        for tu, f, mnh, typ in recues(ex):
+            fait += 1
+            if mnh is None:
+                continue
+            lig, col, forme = _centres(tu, res, e_mnt, t["resolution_mnt"])
+            # Altitude : moyenne du MNT dans le pixel.
+            q = round(res / t["resolution_mnt"])
+            i, j = round((e_mnt[3] - tu[3]) / t["resolution_mnt"]), round((tu[0] - e_mnt[0]) / t["resolution_mnt"])
+            alt = mnt[i:i + forme[0] * q, j:j + forme[1] * q].reshape(forme[0], q, forme[1], q).mean((1, 3))
+            hor = calcul_horizon(mnt, float(t["resolution_mnt"]), lig, col,
+                                 alt.ravel().astype("float64") + t["hauteur_oeil"], t["azimuts"],
+                                 float(t["depart_horizon"]), float(t["portee_horizon"]))
+            e_mnh = _elargir(tu, t["rayon_amont"])
+            lig, col, _ = _centres(tu, res, e_mnh, t["resolution_mnh"])
+            local, amont = calcul_couvert(np.nan_to_num(mnh) > t["seuil_arbre"], ~np.isnan(mnh),
+                                          float(t["resolution_mnh"]), lig, col,
+                                          float(t["rayon_local"]), float(t["rayon_amont"]))
+            _enregistrer(f, altitude=alt, horizon=hor.reshape(-1, *forme),
+                         svf=ciel_visible(hor).reshape(forme), couvert_local=local.reshape(forme),
+                         couvert_amont=amont.reshape(8, *forme), type=typ)
+            log.info("Tuile %d/%d (%s)", fait, len(liste), f.stem)
 
     ny, nx = round((e[3] - e[1]) / res), round((e[2] - e[0]) / res)
     for nom in COUCHES:
@@ -297,8 +326,12 @@ def construire(cfg, zone="pilote") -> Path:
                 tout = np.zeros((a.shape[0], ny, nx), a.dtype)
             i, j = round((e[3] - tu[3]) / res), round((tu[0] - e[0]) / res)
             tout[:, i:i + a.shape[1], j:j + a.shape[2]] = a
-        if nom != "type" and np.isnan(tout).any():
-            raise ErreurTerrain(f"{nom} : valeurs absentes (MNH non couvert ?)")
+        # Hauteur d'arbres non publiée : le couvert reste absent (NaN) et le pixel ne sera pas calculé.
+        manque = 0 if nom == "type" else np.isnan(tout).mean()
+        if manque == 1 or (manque and not nom.startswith("couvert")):
+            raise ErreurTerrain(f"{nom} : valeurs absentes sur {manque:.1%} de la zone")
+        if manque:
+            log.warning("%s absent sur %.1f %% de la zone : rien n'y sera calculé", nom, 100 * manque)
         tmp = dossier / f"{nom}.tmp.tif"
         with rasterio.open(tmp, "w", driver="GTiff", width=nx, height=ny, count=tout.shape[0],
                            dtype=tout.dtype, crs=f"EPSG:{t['crs']}", compress="deflate",
@@ -308,6 +341,11 @@ def construire(cfg, zone="pilote") -> Path:
         os.replace(tmp, dossier / f"{nom}.tif")
     shutil.rmtree(travail)
     return dossier
+
+
+def couvert_connu(couches) -> np.ndarray:
+    """Vrai là où la hauteur des arbres est publiée autour du pixel."""
+    return ~(np.isnan(couches["couvert_local"]) | np.isnan(couches["couvert_amont"]).any(0))
 
 
 def charger(cfg, zone="pilote") -> dict:

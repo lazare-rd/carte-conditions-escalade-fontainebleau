@@ -1,6 +1,7 @@
 """Simulation de toute une zone : cartes horaires et reprise à partir des états journaliers.
 
-Résultats dans donnees/resultats/<zone>/<run>/ : tableaux .npy (heure, face, y, x) et meta.json.
+Résultats dans donnees/resultats/<zone>/<run>/ : tableaux .npy (heure, face, pixel actif) et meta.json.
+`actifs.npy` donne la position de chaque pixel actif dans la grille à plat (ligne par ligne).
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import numpy as np
 import pandas as pd
 from numpy.lib.format import open_memmap
 from pyproj import Transformer
+from scipy.ndimage import distance_transform_edt
 
 from . import forcages as fo
 from . import rocher, simulation, terrain
@@ -32,6 +34,14 @@ def points(couches, crs):
     x, y = np.meshgrid(t.c + t.a * (np.arange(nx) + 0.5), t.f + t.e * (np.arange(ny) + 0.5))
     lon, lat = Transformer.from_crs(crs, 4326, always_xy=True).transform(x.ravel(), y.ravel())
     return lat, lon
+
+
+def actifs(couches, cfg) -> np.ndarray:
+    """Indices à plat des pixels calculés : forêt et ses abords. Le reste n'a pas d'intérêt ici."""
+    m = round(cfg["grille"]["marge_foret"] / cfg["terrain"]["resolution"])
+    foret = np.asarray(couches["type"]) != terrain.OUVERT
+    proche = distance_transform_edt(~foret) <= m if foret.any() else np.ones_like(foret)
+    return np.flatnonzero(proche & terrain.couvert_connu(couches)).astype("int32")
 
 
 def segment_continu(serie):
@@ -96,13 +106,14 @@ def calculer(cfg, zone="pilote", reprendre=True) -> dict:
     p, s = rocher.parametres(cfg), rocher.parametres_score(cfg)
     n_pas = round(3600 / cfg["rocher"]["pas_s"])
     ny, nx = couches["altitude"].shape
-    n = ny * nx
-    lat, lon = points(couches, cfg["terrain"]["crs"])
+    idx = actifs(couches, cfg)
+    n = len(idx)
+    lat, lon = (a[idx] for a in points(couches, cfg["terrain"]["crs"]))
     base = cfg["chemins"]["donnees"] / "resultats" / zone
     base.mkdir(parents=True, exist_ok=True)
 
     cle = _empreinte([VERSION, *(cfg[k] for k in ("soleil", "foret", "vent", "pluie", "rocher"))],
-                     *[np.asarray(couches[c]) for c in terrain.COUCHES])
+                     idx, *[np.asarray(couches[c]) for c in terrain.COUCHES])
     jours = _empreintes_jours(serie)
     affichage = max(heures[0], run - pd.Timedelta(hours=g["heures_passees"]))
     # L'état repris doit précéder la première heure affichée.
@@ -118,9 +129,10 @@ def calculer(cfg, zone="pilote", reprendre=True) -> dict:
     tmp = base / "en_cours"
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir()
-    forme = (len(sortie), 5, ny, nx)
+    np.save(tmp / "actifs.npy", idx)
+    forme = (len(sortie), 5, n)
     res = {c: open_memmap(tmp / f"{c}.npy", "w+", "uint8", forme) for c in ("score_min", "score_max", "motifs", "vent")}
-    res["score_v0"] = open_memmap(tmp / "score_v0.npy", "w+", "uint8", (len(sortie), ny, nx))
+    res["score_v0"] = open_memmap(tmp / "score_v0.npy", "w+", "uint8", (len(sortie), n))
     etats = {}
     for k in a_sauver:
         d = tmp / f"etat_{heures[k]:%Y%m%dT%H}"
@@ -130,14 +142,14 @@ def calculer(cfg, zone="pilote", reprendre=True) -> dict:
 
     for b0 in range(0, n, g["bloc_points"]):
         b = slice(b0, min(b0 + g["bloc_points"], n))
-        _bloc(cfg, serie, heures, couches, lat[b], lon[b], b, k0, ks, d_etat, res, etats, p, s, n_pas)
+        _bloc(cfg, serie, heures, couches, lat[b], lon[b], b, idx[b], k0, ks, d_etat, res, etats, p, s, n_pas)
         log.info("Points %d/%d", b.stop, n)
 
     for a in res.values():
         a.flush()
     infos = {"zone": zone, "run": run.isoformat(), "heures": [h.isoformat() for h in sortie],
              "faces": list(fo.FACES), "emprise": couches["emprise"], "crs": cfg["terrain"]["crs"],
-             "resolution": cfg["terrain"]["resolution"], "debut_simulation": heures[0].isoformat(),
+             "resolution": cfg["terrain"]["resolution"], "forme": [ny, nx], "debut_simulation": heures[0].isoformat(),
              "repris_de": meta["heure"] if meta else None,
              "strd_estime_h": int(serie.strd_estime.sum()), "calcule_le": int(time.time()),
              "duree_s": round(time.time() - t0, 1),
@@ -162,13 +174,12 @@ def calculer(cfg, zone="pilote", reprendre=True) -> dict:
     return infos
 
 
-def _bloc(cfg, serie, heures, couches, lat, lon, b, k0, ks, d_etat, res, etats, p, s, n_pas):
-    lieu = {n: couches[n].reshape(-1, couches["altitude"].size)[:, b] for n in terrain.COUCHES}
+def _bloc(cfg, serie, heures, couches, lat, lon, b, idx, k0, ks, d_etat, res, etats, p, s, n_pas):
+    lieu = {n: couches[n].reshape(-1, couches["altitude"].size)[:, idx] for n in terrain.COUCHES}
     lieu = {n: (v if n in ("horizon", "couvert_amont") else v[0]) for n, v in lieu.items()}
     bil = Bilineaire(serie.lat.values, serie.lon.values, lat, lon)
     centre = float(lat.mean()), float(lon.mean())      # une seule position du soleil par bloc
     gradient, seuil = cfg["meteo"]["gradient_t"], cfg["score"]["seuil_incertain"]
-    ny, nx = couches["altitude"].shape
     n = len(lat)
     if d_etat is not None:
         roche = np.load(d_etat / "roche.npy", mmap_mode="r")[..., b].astype("float64")
@@ -185,8 +196,8 @@ def _bloc(cfg, serie, heures, couches, lat, lon, b, k0, ks, d_etat, res, etats, 
         rocher.noter(roche, ea * 1000, p, s, seuil, smin, smax, motifs)
         for nom, a in (("score_min", smin), ("score_max", smax), ("motifs", motifs),
                        ("vent", np.clip(np.round(u * ECHELLE_VENT), 0, 255))):
-            res[nom][k - ks].reshape(5, ny * nx)[:, b] = a
-        res["score_v0"][k - ks].reshape(ny * nx)[b] = np.round(v0 * ECHELLE_SCORE)
+            res[nom][k - ks][:, b] = a
+        res["score_v0"][k - ks][b] = np.round(v0 * ECHELLE_SCORE)
 
     k = k0
     while k < len(heures) - 1:
@@ -220,5 +231,7 @@ def dernier(cfg, zone="pilote"):
     d = sorted(base.glob("run_*"))
     if not d:
         raise ValueError(f"Aucune carte calculée pour la zone {zone} : lancez `python -m bleau.cli calculer`")
+    if not (d[-1] / "actifs.npy").exists():
+        raise ValueError("Cartes calculées par une version précédente : relancez `python -m bleau.cli calculer`")
     return json.loads((d[-1] / "meta.json").read_text()), {
         f.stem: np.load(f, mmap_mode="r") for f in d[-1].glob("*.npy")}

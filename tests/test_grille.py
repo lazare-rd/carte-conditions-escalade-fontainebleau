@@ -33,7 +33,9 @@ def monde(cfg, monkeypatch):
 
 def _lire(cfg):
     m, r = grille.dernier(cfg)
-    return m, {k: np.array(v) for k, v in r.items()}
+    ny, nx = m["forme"]
+    assert len(r["actifs"]) == ny * nx                 # petite zone : tout est près d'un arbre
+    return m, {k: np.array(v).reshape(*v.shape[:-1], ny, nx) for k, v in r.items() if k != "actifs"}
 
 
 def test_grille_identique_au_point(cfg, monde):
@@ -83,3 +85,14 @@ def test_segment_apres_le_dernier_trou():
     assert grille.segment_continu(s).heure.values[0] == s.heure.values[10]
     s.t2m[20] = np.nan
     assert grille.segment_continu(s).heure.values[0] == s.heure.values[21]
+
+
+def test_seuls_la_foret_et_ses_abords_sont_calcules(cfg, monde):
+    c, _ = monde
+    c["type"][:] = terrain.OUVERT
+    c["type"][0, 0] = terrain.FEUILLU
+    cfg["grille"]["marge_foret"] = 50                                # 2 pixels
+    grille.calculer(cfg)
+    m, r = grille.dernier(cfg)
+    assert sorted(r["actifs"]) == [0, 1, 2, 12, 13, 24]
+    assert r["score_min"].shape == (len(m["heures"]), 5, 6)

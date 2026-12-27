@@ -37,8 +37,19 @@ carte.addControl(new maplibregl.ScaleControl({}), "bottom-right");
 carte.dragRotate.disable();
 carte.touchZoomRotate.disableRotation();
 
-const url = (k: number) =>
-  `/api/carte/${couche.value}/${vue.value}/${k}.png?v=${encodeURIComponent(etat.version)}`;
+/** Image de la partie visible, avec une marge pour les petits déplacements. */
+function imageVisible(k: number) {
+  const b = carte.getBounds(), marge = 0.25, { clientWidth: w, clientHeight: h } = carte.getCanvas();
+  const dx = (b.getEast() - b.getWest()) * marge, dy = (b.getNorth() - b.getSouth()) * marge;
+  const [o, e, s, n] = [b.getWest() - dx, b.getEast() + dx, b.getSouth() - dy, b.getNorth() + dy];
+  const f = 1 + 2 * marge, d = Math.min(devicePixelRatio || 1, 2, Math.sqrt(11e6 / (w * h * f * f)));
+  const q = new URLSearchParams({ v: etat.version, ouest: o.toFixed(6), sud: s.toFixed(6), est: e.toFixed(6), nord: n.toFixed(6),
+    l: String(Math.round(w * f * d)), h: String(Math.round(h * f * d)), densite: d.toFixed(2) });
+  return {
+    url: `/api/carte/${couche.value}/${vue.value}/${k}.png?${q}`,
+    coordinates: [[o, n], [e, n], [e, s], [o, s]] as [[number, number], [number, number], [number, number], [number, number]],
+  };
+}
 
 function dessinerCarte() {
   if (!etat) return;
@@ -46,11 +57,15 @@ function dessinerCarte() {
   $("heure").textContent = heureLongue(etat.heures[k]);
   vue.disabled = couche.value === "score_v0";
   if (!stylePret) return;
-  const coordinates = etat.coins as [[number, number], [number, number], [number, number], [number, number]];
   const s = carte.getSource("score") as maplibregl.ImageSource | undefined;
-  if (s) s.updateImage({ url: url(k), coordinates });
+  if (s) s.updateImage(imageVisible(k));
   else {
-    carte.addSource("score", { type: "image", url: url(k), coordinates });
+    const [lons, lats] = [etat.coins.map((c) => c[0]), etat.coins.map((c) => c[1])];
+    carte.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { animate: false,
+      padding: innerWidth > 1000 ? { left: 340, right: 20, top: 20, bottom: 110 } : 10 });
+    carte.addSource("score", { type: "image", ...imageVisible(k) });
+    carte.on("moveend", dessinerCarte);
+    carte.on("resize", dessinerCarte);
     carte.addLayer({ id: "score", type: "raster", source: "score",
       paint: { "raster-opacity": Number(opacite.value) / 100, "raster-fade-duration": 0, "raster-resampling": "linear" } });
     carte.addSource("cadre", { type: "geojson", data: { type: "Feature", properties: {},

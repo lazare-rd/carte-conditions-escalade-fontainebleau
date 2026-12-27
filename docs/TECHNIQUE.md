@@ -23,7 +23,7 @@ en WFS. Sur 500 × 500 m, la fraction couverte à 1 m s'écarte d'au plus 0,03 d
 
 | Couche | Calcul |
 |---|---|
-| `altitude` | moyenne du MNT dans le pixel |
+| `altitude` | moyenne du MNT dans le pixel ; RGE ALTI là où le LiDAR HD manque ou à 25 m d'un de ses trous (écart médian ≤ 0,3 m) |
 | `horizon` | 36 bandes, azimut 0° = nord, sens horaire ; œil à 1,5 m, de 15 m à 2 km |
 | `svf` | `1 - moyenne(sin² horizon)`, relief seul |
 | `couvert_local` | fraction MNH > 3 m, rayon 20 m |
@@ -91,8 +91,10 @@ n'est jamais inférieur à 0,2 m/s.
 `bleau/grille.py` simule tous les pixels, par blocs de 40 000 points, depuis le début de l'historique.
 Il garde l'état du rocher à minuit des derniers jours et repart du plus récent qui précède
 l'affichage, à condition que ni les paramètres, ni le terrain, ni la météo passée n'aient changé.
-Mesuré sur la zone pilote (40 000 pixels, 5 faces, 2 départs, 4 cœurs) : 21 s pour 381 h, 6,5 s avec
-reprise, 640 Mo de mémoire, 61 Mo par run.
+Seuls les pixels de forêt (BD Forêt) et ceux à moins de 50 m sont calculés : 836 663 sur 1 577 600. Les
+tableaux n'ont pas d'axes y, x mais un axe « pixel actif », dont `actifs.npy` donne la position.
+Mesuré sur 4 cœurs : 576 s pour 381 h, 158 s avec reprise, 2,7 Go de mémoire au plus, 1,3 Go
+par run et 135 Mo par état. Sur la zone pilote : 35 s.
 
 ## Interface
 
@@ -101,6 +103,8 @@ reprise, 640 Mo de mémoire, 61 Mo par run.
   lit sans distinguer rouge et vert. Vent : 0 à 2,5 m/s.
 - Motifs : hachures (mouillé), points (condensation), tirets verticaux noir et blanc (incertain).
   En vue « moyenne », un motif s'affiche s'il touche au moins 2 côtés sur 4. « Meilleure » et « moyenne » ignorent le dessus.
+- Le serveur dessine la partie visible, à la résolution de l'écran et en projection Mercator : les
+  motifs gardent la même taille à tous les zooms. Transparent là où rien n'est calculé.
 - Point : la simulation est refaite à la demande (1 à 3 s) pour donner toutes les composantes.
 - Import d'un GRIB par l'interface : 500 Mo au plus, puis recalcul des cartes.
 

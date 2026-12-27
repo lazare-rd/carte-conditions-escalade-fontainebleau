@@ -48,11 +48,11 @@ def main(argv=None):
     r = s.add_parser("resume", help="variables, unités, min/max d'un run ou de l'historique")
     r.add_argument("--run", help="fichier .nc ; par défaut le dernier run archivé")
     g = s.add_parser("terrain", help="calcule les couches de terrain (une seule fois)")
-    g.add_argument("--zone", choices=("pilote", "complete"), default="pilote")
+    g.add_argument("--zone", choices=("pilote", "complete"), help="par défaut : `emprise` de config.yaml")
     g.add_argument("--estimer", action="store_true", help="affiche seulement le volume à télécharger")
     g.add_argument("--confirmer", action="store_true", help="obligatoire pour la zone complète")
     k = s.add_parser("calculer", help="cartes horaires du dernier run archivé")
-    k.add_argument("--zone", choices=("pilote", "complete"), default="pilote")
+    k.add_argument("--zone", choices=("pilote", "complete"), help="par défaut : `emprise` de config.yaml")
     k.add_argument("--tout", action="store_true", help="ignore les états sauvegardés")
     s.add_parser("servir", help="lance l'application sur http://127.0.0.1")
     s.add_parser("evaluer", help="compare les scores V0 et V1 aux observations de terrain")
@@ -61,6 +61,7 @@ def main(argv=None):
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     cfg = config.charger(a.config)
+    zone = getattr(a, "zone", None) or cfg["emprise"]
     try:
         if a.cmd == "telecharger":
             from .meteo.telechargement import telecharger_recents
@@ -79,18 +80,18 @@ def main(argv=None):
             print(archive.ecrire(ds, archive.chemin_run(cfg, ds.attrs["run"], "import")))
         elif a.cmd == "terrain":
             from . import terrain
-            v = terrain.estimer(cfg, a.zone)
-            print(f"Zone {a.zone} : {v['km2']:.0f} km², {v['tuiles']} tuiles, {v['mo']:.0f} Mo à télécharger")
-            if a.zone == "complete" and not (a.confirmer or a.estimer):
+            v = terrain.estimer(cfg, zone)
+            print(f"Zone {zone} : {v['km2']:.0f} km², {v['tuiles']} tuiles, {v['mo']:.0f} Mo à télécharger")
+            if zone == "complete" and not (a.confirmer or a.estimer):
                 raise ValueError("ajoutez --confirmer pour lancer la zone complète")
             if not a.estimer:
-                print(terrain.construire(cfg, a.zone))
+                print(terrain.construire(cfg, zone))
                 from .apercu import images
-                print(*images(cfg, a.zone), sep="\n")
+                print(*images(cfg, zone), sep="\n")
         elif a.cmd == "calculer":
             from . import grille
             with _verrou(cfg, "calcul"):
-                m = grille.calculer(cfg, a.zone, not a.tout)
+                m = grille.calculer(cfg, zone, not a.tout)
             print(f"Run {m['run']}Z : {len(m['heures'])} cartes horaires en {m['duree_s']} s "
                   f"(reprise : {m['repris_de'] or 'non'})")
         elif a.cmd == "servir":
@@ -100,10 +101,10 @@ def main(argv=None):
             if not WEB.exists():
                 raise ValueError("Interface non construite : cd web && npm install && npm run build")
             print(f"Application : http://127.0.0.1:{cfg['serveur']['port']}")
-            uvicorn.run(creer(cfg), host="127.0.0.1", port=cfg["serveur"]["port"], log_level="warning")
+            uvicorn.run(creer(cfg, zone), host="127.0.0.1", port=cfg["serveur"]["port"], log_level="warning")
         elif a.cmd == "evaluer":
             from . import observations
-            df = observations.comparer(cfg)
+            df = observations.comparer(cfg, zone)
             print(observations.texte(observations.bilan(df)))
             if len(df):
                 f = cfg["chemins"]["donnees"] / "evaluation.csv"
@@ -111,7 +112,7 @@ def main(argv=None):
                 print(f"Détail : {f}")
         elif a.cmd == "vent":
             from .apercu import carte_vent
-            print(carte_vent(cfg)[0])
+            print(carte_vent(cfg, zone)[0])
         elif a.cmd == "sechage":
             from . import apercu
             f = cfg["chemins"]["donnees"] / "sechage.png"
