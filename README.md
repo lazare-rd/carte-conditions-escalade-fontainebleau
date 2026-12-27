@@ -16,7 +16,7 @@ carte reste vide : l'IGN n'y publie pas encore la hauteur des arbres.
 - [Installer](#installer) · [Utiliser au quotidien](#utiliser-au-quotidien) ·
   [Lire la carte](#lire-la-carte) · [Voir les données](#voir-les-données-derrière-le-score) · [Comprendre un point](#comprendre-un-point)
 - [Noter ses observations](#noter-ses-observations) · [Automatiser](#automatiser-la-mise-à-jour) · [Importer un GRIB](#importer-un-run-à-la-main) ·
-  [Réglages](#réglages) · [Dépannage](#dépannage) · [Limites](#limites)
+  [Réglages](#réglages) · [Debug](#debug) · [Limites](#limites)
 - [Documentation technique](docs/TECHNIQUE.md) : sources, équations, choix du modèle
 
 ## Installer
@@ -259,7 +259,7 @@ Les données sont dans `donnees/`, hors du dépôt. Les cartes d'anciennes prév
 **Zone plus petite, pour des essais rapides :** mettez `emprise: pilote` (5 × 5 km autour de Franchard
 et Apremont), puis lancez `terrain` (1 minute) et `calculer` (moins d'une minute).
 
-## Dépannage
+## Debug
 
 | Message ou symptôme | Solution |
 |---|---|
