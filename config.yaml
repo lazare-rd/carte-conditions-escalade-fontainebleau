@@ -110,7 +110,9 @@ rocher:
 score:
   film_mm: 0.05          # W au-delà duquel la face est mouillée
   front_m: 0.002         # profondeur de front sec suffisante
-  marge_rosee: 0.5       # degrés au-dessus du point de rosée
+  marge_rosee: 2.0       # degrés au-dessus du point de rosée : score réduit de façon continue sous cette marge
+  rosee_sec: 0.45        # degrés au-dessus du point de rosée pour compter la face comme sèche
+  rosee_motif: 0.25      # degrés au-dessus du point de rosée sous lesquels la carte montre « condensation »
   t_froid_nul: -10       # trapèze sur la température de surface
   t_froid_plein: 0
   t_chaud_plein: 10
@@ -118,7 +120,7 @@ score:
   vapeur_t_peau: 30      # °C
   vapeur_seuil: 1.5      # kPa
   vapeur_plage: 2.0      # kPa
-  seuil_sec: 0.9         # « sec » : les trois composantes au-dessus de ce seuil
+  seuil_sec: 0.9         # « sec » : film et eau interne au-dessus de ce seuil, et rosee_sec respecté
   seuil_incertain: 0.1   # écart entre départ sec et départ saturé
 
 grille:

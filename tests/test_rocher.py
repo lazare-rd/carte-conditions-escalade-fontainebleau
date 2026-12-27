@@ -89,3 +89,14 @@ def test_heure_groupee_identique_au_pas_a_pas():
         x = (k + 0.5) / 6
         etat = rocher.pas(*etat[:4], 200.0, 300.0, 5 + 2 * x, 600 + 100 * x, 2.0, 0.3, 600.0, P)
     np.testing.assert_allclose(e[:, 2, 3], etat[:4])
+
+
+def test_marge_de_rosee_ne_change_que_le_score():
+    from bleau import config
+    cfg = config.charger()
+    p, s = rocher.parametres(cfg), rocher.parametres_score(cfg)
+    ea = rocher.es_pa(5.0)                                        # point de rosée à 5 °C
+    cond = [rocher.composantes(5 + d, 0.0, 0.0, ea, p, s)[2] for d in (0, 0.5, 1, 2)]
+    np.testing.assert_allclose(cond, [0, 0.25, 0.5, 1], atol=1e-3)
+    assert not rocher.est_sec(1.0, 1.0, 0.4 / s.marge_rosee, s, 0.9)
+    assert rocher.est_sec(1.0, 1.0, 0.5 / s.marge_rosee, s, 0.9)

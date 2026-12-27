@@ -59,11 +59,12 @@ Pour chaque face, à chaque heure :
 |---|---|---|
 | `sec_film` | aucun film d'eau (`W` = 0) | `W` ≥ 0,05 mm |
 | `sec_interne` | le front sec atteint 2 mm de profondeur | eau interne `M` à son maximum (1 mm) |
-| `sec_cond` | roche à 0,5 °C ou plus au-dessus du point de rosée | roche au point de rosée ou en dessous |
+| `sec_cond` | roche à 2 °C ou plus au-dessus du point de rosée | roche au point de rosée ou en dessous |
 | `f_T` | roche entre 0 et 10 °C | roche à −10 °C ou moins, à 28 °C ou plus |
 | `f_e` | écart de vapeur entre la peau (30 °C) et l'air ≥ 3,5 kPa | écart ≤ 1,5 kPa |
 
-Entre les deux, la variation est linéaire. Le score V0 garde la forme `sec × √(f_T × f_e)`, avec la
+Entre les deux, la variation est linéaire. Le séchage restant et l'avertissement « pas encore sec »
+gardent un seuil physique de 0,45 °C au-dessus du point de rosée, et les points blancs 0,25 °C. Le score V0 garde la forme `sec × √(f_T × f_e)`, avec la
 température de l'air et un seul film d'eau, sans terrain, soleil ni faces.
 
 ### Vent sur une face

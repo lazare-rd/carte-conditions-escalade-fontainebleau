@@ -146,6 +146,7 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
                         "couvert_local": round(float(lieu["couvert_local"][0]), 2),
                         "type": terrain.TYPES[int(lieu["type"][0])]},
             "seuil_sec": cfg["score"]["seuil_sec"],
+            **{n: cfg["score"][n] for n in ("marge_rosee", "rosee_sec", "rosee_motif")},
         }
 
     @app.post("/api/meteo/import")

@@ -12,8 +12,9 @@ function etatFace(p: Point, k: number, f: number): string {
   const mots: string[] = [];
   if (v("sec_film") < 0.5) mots.push("mouillé");
   else if (v("sec_interne") < p.seuil_sec) mots.push("humide à cœur");
-  if (v("sec_cond") < 0.5) mots.push("condensation");
-  else if (v("sec_cond") < p.seuil_sec) mots.push("proche de la condensation");
+  const ecart = v("sec_cond") * p.marge_rosee;
+  if (ecart < p.rosee_motif) mots.push("condensation");
+  else if (ecart < p.rosee_sec) mots.push("proche de la condensation");
   if (p.verglas[k][f]) mots.push("verglas possible");
   return mots.join(", ") || (v("sec_film") < p.seuil_sec ? "presque sec" : "sec");
 }
@@ -29,15 +30,17 @@ function sechage(p: Point, k: number, f: number): string {
 /** Phrase qui nomme les facteurs limitants, du plus au moins pénalisant. */
 function pourquoi(p: Point, k: number, f: number): string {
   const q = p.par_face, a = (n: keyof typeof q) => q[n][k][f] ?? 0, s = a("score");
+  const presDeRosee = a("sec_cond") * p.marge_rosee < p.rosee_sec;
   const causes: [number, string][] = [
     [a("sec_film"), `un film d'eau de ${nb(a("W"), 2)} mm couvre la surface`],
     [a("sec_interne"), `le grès est encore gorgé d'eau sous la surface (${nb(a("M"), 2)} mm)`],
-    [a("sec_cond"), `la roche (${nb(a("Ts"))} °C) est trop proche du point de rosée (${nb(p.meteo.rosee[k])} °C) : elle condense ou ne sèche pas`],
+    [a("sec_cond"), `la roche (${nb(a("Ts"))} °C) est ${presDeRosee ? "au point de rosée ou presque" : "proche du point de rosée"} (${nb(p.meteo.rosee[k])} °C) : ${
+      presDeRosee ? "elle condense ou ne sèche pas" : "elle peut être grasse"}`],
     [Math.sqrt(a("f_T")), a("Ts") > 5 ? `la roche est chaude (${nb(a("Ts"))} °C)` : `la roche est très froide (${nb(a("Ts"))} °C)`],
     [Math.sqrt(a("f_e")), "l'air contient beaucoup de vapeur d'eau, la sueur sèche mal"],
   ];
   const limites = causes.filter(([v]) => v < 0.9).sort((x, y) => x[0] - y[0]).map(([, t]) => t);
-  const humide = Math.min(a("sec_film"), a("sec_interne"), a("sec_cond")) < p.seuil_sec;
+  const humide = Math.min(a("sec_film"), a("sec_interne")) < p.seuil_sec || presDeRosee;
   const avis = humide ? "Rocher pas encore sec, ne grimpez pas" : s >= 0.7 ? "Bonnes conditions" : s >= 0.4 ? "Conditions moyennes" : "Mauvaises conditions";
   return `<strong>${avis} (score ${nb(s, 2)})</strong> : ` +
     (limites.length ? limites.slice(0, 3).join(" ; ") : "rocher sec et froid, air froid donc pauvre en vapeur") + ".";

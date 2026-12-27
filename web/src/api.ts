@@ -17,6 +17,7 @@ export interface Point {
   vent: { arome: N[]; origine: N[]; local: N[]; f_reduction: number; f_local: N[]; f_amont: N[]; f_relief: N[] };
   soleil: { visible: (boolean | null)[]; tau_direct: N[]; tau_diffus: N[] };
   score_v0: N[]; seuil_sec: number;
+  marge_rosee: number; rosee_sec: number; rosee_motif: number;
   terrain: { altitude: number; svf: number; couvert_local: number; type: string };
 }
 

@@ -102,7 +102,7 @@ def simuler_point(cfg, serie: xr.Dataset, couches, lat, lon, n_pas=None, **chang
 
     def lire(d, e, j, ea_pa):
         c = np.array([rocher.composantes(e[0, f, 0], e[2, f, 0], e[3, f, 0], ea_pa, p, s) for f in range(5)])
-        sec[d, j] = c[:, :3].min(1) > seuil
+        sec[d, j] = [rocher.est_sec(*v[:3], s, seuil) for v in c]
         return c
 
     courant = [etat_initial(d, met["t"][0], p) for d in DEPARTS]

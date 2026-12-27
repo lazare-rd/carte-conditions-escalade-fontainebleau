@@ -199,6 +199,7 @@ Tout est dans `config.yaml`, commenté. Relancez `calculer`, puis `servir`, apr�
 | `serveur: port` | le port 8000 est déjà pris |
 | `vent: k_local`, `k_amont` | le vent en forêt paraît trop faible (baissez) ou trop fort (augmentez) |
 | `rocher: Wmax`, `D` | le rocher sèche plus vite ou plus lentement qu'en réalité |
+| `score: marge_rosee` | par temps humide, le score paraît trop bas (baissez) ou trop haut (augmentez) |
 | `score: t_chaud_plein`, `t_chaud_nul` | votre tolérance à la chaleur |
 
 Les données sont dans `donnees/`, hors du dépôt. Les cartes d'anciennes prévisions s'effacent seules
@@ -228,9 +229,8 @@ scores V1 et V0 à des relevés. Rien ne prouve donc que V1 prédit mieux que V0
 
 - Hors périmètre : comptes utilisateur, déploiement, dévers, forme réelle des blocs, microclimat
   forestier de température et d'humidité.
-- L'humidité relative n'agit que par la condensation, à moins de 0,5 °C du point de rosée, et par le
-  séchage. Le grès n'absorbe pas l'humidité de l'air : par temps froid et brumeux (94 %), une face
-  sèche garde un score proche de 0,95, sans doute trop optimiste.
+- Le grès n'absorbe pas l'humidité de l'air. Pour en tenir compte, le score baisse dès que la roche est
+  à moins de 2 °C du point de rosée. Cette marge est un choix, pas une mesure.
 - Un score de 0,75 peut correspondre à un grès encore humide sous la surface : la fiche du point le
   signale, la couleur seule ne le montre pas.
 - Le relief ne fait que freiner le vent : l'accélération sur les crêtes et platières n'est pas modélisée.

@@ -36,6 +36,8 @@ class Score(NamedTuple):
     film_mm: float
     front_m: float
     marge_rosee: float
+    rosee_sec: float
+    rosee_motif: float
     t_froid_nul: float
     t_froid_plein: float
     t_chaud_plein: float
@@ -116,6 +118,12 @@ def composantes(Ts, W, M, ea_pa, p, s):
 
 
 @njit(cache=True)
+def est_sec(a, b, c, s, seuil):
+    """Face sèche ; c est la composante sec_cond, ramenée à un écart au point de rosée."""
+    return min(a, b) > seuil and c * s.marge_rosee > s.rosee_sec
+
+
+@njit(cache=True)
 def score_v1(Ts, W, M, ea_pa, p, s):
     a, b, c, f_t, f_e = composantes(Ts, W, M, ea_pa, p, s)
     return a * b * c * np.sqrt(f_t * f_e)
@@ -130,7 +138,7 @@ def duree_sechage(t_air, hr, sw, u, dt, p, s, seuil, lw_facteur=0.925, max_h=96.
     for n in range(int(max_h * 3600 / dt)):
         Ts, Td, W, M, _, _ = pas(Ts, Td, W, M, sw, lw, t_air, ea, u, 0.0, dt, p)
         a, b, c, _, _ = composantes(Ts, W, M, ea, p, s)
-        if min(a, b, c) > seuil:
+        if est_sec(a, b, c, s, seuil):
             return (n + 1) * dt / 3600
     return np.nan
 
@@ -173,7 +181,7 @@ def noter(etat, ea_pa, p, s, seuil_incertain, smin, smax, drapeaux):
                 bas, haut = min(bas, v), max(haut, v)
                 if a * b < 0.5:
                     d |= MOUILLE
-                if c < 0.5:
+                if c * s.marge_rosee < s.rosee_motif:
                     d |= CONDENSATION
                 if Ts < 0 and W > 0:
                     d |= VERGLAS
