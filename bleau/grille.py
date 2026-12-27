@@ -22,7 +22,7 @@ from .meteo.interpolation import Bilineaire, forcages as interpoler
 
 log = logging.getLogger("bleau")
 ECHELLE_SCORE, ECHELLE_VENT = 200, 20            # uint8 : score * 200, vent * 20 (m/s)
-VERSION = 1                                      # à augmenter si le modèle change
+VERSION = 2                                      # à augmenter si le modèle change
 
 
 def points(couches, crs):
@@ -101,7 +101,7 @@ def calculer(cfg, zone="pilote", reprendre=True) -> dict:
     base = cfg["chemins"]["donnees"] / "resultats" / zone
     base.mkdir(parents=True, exist_ok=True)
 
-    cle = _empreinte([VERSION, *(cfg[k] for k in ("soleil", "vent", "pluie", "rocher"))],
+    cle = _empreinte([VERSION, *(cfg[k] for k in ("soleil", "foret", "vent", "pluie", "rocher"))],
                      *[np.asarray(couches[c]) for c in terrain.COUCHES])
     jours = _empreintes_jours(serie)
     affichage = max(heures[0], run - pd.Timedelta(hours=g["heures_passees"]))
@@ -194,8 +194,10 @@ def _bloc(cfg, serie, heures, couches, lat, lon, b, k0, ks, d_etat, res, etats, 
         met = {a: v.astype("float64") for a, v in interpoler(
             serie.isel(heure=slice(k, fin + 1)), bil, lieu["altitude"], gradient).items()}
         h = heures[k:fin + 1]
-        v0, film = simulation.score_v0(met["t"], met["ea"], np.hypot(met["u10"], met["v10"]),
-                                       met["pluie"], s, film0)
+        air = met                                      # AROME, pour le score V0
+        met = fo.air_foret(air, h, lieu, cfg)
+        v0, film = simulation.score_v0(air["t"], air["ea"], np.hypot(air["u10"], air["v10"]),
+                                       air["pluie"], s, film0)
         for j in range(1, len(h)):
             f, reservoir = simulation.forcer(j, met, h, lieu, *centre, reservoir, cfg)
             if k + j == k0 + 1:                        # première heure : vent de l'heure suivante

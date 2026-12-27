@@ -78,7 +78,8 @@ export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>)
     <div id="graphes-vent"></div>
     <h3>Météo et terrain</h3>
     <dl>
-      <dt>Air</dt><dd>${nb(p.meteo.t[k])} °C, ${nb(p.meteo.hr[k], 0)} % d'humidité, rosée à ${nb(p.meteo.rosee[k])} °C</dd>
+      <dt>Air AROME</dt><dd>${nb(p.meteo.t_arome[k])} °C, ${nb(p.meteo.hr_arome[k], 0)} % d'humidité</dd>
+      <dt>Air sur place</dt><dd>${nb(p.meteo.t[k])} °C, ${nb(p.meteo.hr[k], 0)} % d'humidité, rosée à ${nb(p.meteo.rosee[k])} °C ; effet de la forêt : ${pc(p.meteo.f_foret[k])}</dd>
       <dt>Pluie de l'heure</dt><dd>${nb(p.meteo.pluie[k])} mm, dont ${nb(p.meteo.pluie_sol[k])} mm sous les arbres</dd>
       <dt>Soleil</dt><dd>${(p.meteo.ssrd[k] ?? 0) < 1 ? "nuit" : `${nb(p.meteo.ssrd[k], 0)} W/m² à découvert, ${nb(q.soleil[k][f], 0)} W/m² sur la face ;
         ${p.soleil.visible[k] ? `les arbres laissent passer ${pc(p.soleil.tau_direct[k])} du direct` : "soleil caché par le relief ou sous l'horizon"}`}</dd>

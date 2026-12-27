@@ -67,6 +67,18 @@ Entre les deux, la variation est linéaire. Le séchage restant et l'avertisseme
 gardent un seuil physique de 0,45 °C au-dessus du point de rosée, et les points blancs 0,25 °C. Le score V0 garde la forme `sec × √(f_T × f_e)`, avec la
 température de l'air et un seul film d'eau, sans terrain, soleil ni faces.
 
+### Air sous les arbres
+
+    F = couvert à 100 m × (1 − exp(−0,5 × PAI))
+    T = T_AROME − 2 °C × F × min(1, rayonnement / 600 W/m²)
+    déficit de vapeur = déficit AROME × (1 − 0,3 × F)
+
+Le couvert est la moyenne de `couvert_local` et des 8 secteurs de `couvert_amont`. Le PAI dépend du
+type d'arbre et de la saison. L'air ne perd jamais de vapeur et ne dépasse pas la saturation. V0
+garde l'air d'AROME. Ordres de grandeur : Zellweger et al. 2019 (2,1 °C en été) et von Arx et al.
+(0,40 à 0,52 kPa en été sous couvert dense, 0,11 kPa au plus sous couvert clair). Les 30 % sont une
+estimation ; aucune mesure d'hiver n'a été trouvée.
+
 ### Vent sur une face
 
     vent = AROME × 0,7 × exp(−1,2 × couvert local) × exp(−0,8 × couvert amont) × relief × face

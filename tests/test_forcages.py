@@ -168,3 +168,25 @@ def test_point_hors_zone_et_serie_trouee():
     s.t2m[10] = np.nan
     with pytest.raises(ValueError, match="incomplète"):
         simulation.simuler_point(CFG, s, c, 48.42, 2.62)
+
+
+def test_air_sous_les_arbres():
+    n = 3
+    l = {"couvert_local": np.array([0.0, 1.0, 1.0]), "couvert_amont": np.tile([0.0, 1.0, 1.0], (8, 1)),
+         "type": np.array([terrain.OUVERT, terrain.RESINEUX, terrain.FEUILLU])}
+    t = np.full((2, n), 15.0)
+    met = {"t": t, "ea": 0.7 * es_kpa(t), "ssrd": np.array([[np.nan] * n, [600.0] * n])}
+    hiver = fo.air_foret(met, pd.to_datetime(["2026-01-10T00:00", "2026-01-10T12:00"]), l, CFG)
+    ete = fo.air_foret(met, pd.to_datetime(["2026-07-10T00:00", "2026-07-10T12:00"]), l, CFG)
+    np.testing.assert_allclose(hiver["f_foret"][0], [0, 1 - np.exp(-1.25), 1 - np.exp(-0.35)])
+    np.testing.assert_array_equal(hiver["t"][0], 15.0)                        # rien la nuit
+    np.testing.assert_allclose(hiver["t"][1], 15 - 2 * hiver["f_foret"][1])
+    np.testing.assert_allclose(es_kpa(15.0) - hiver["ea"][0],
+                               0.3 * es_kpa(15.0) * (1 - 0.3 * hiver["f_foret"][0]))
+    assert ete["f_foret"][0, 2] > hiver["f_foret"][0, 2]                      # feuilles
+    assert ete["f_foret"][0, 1] == hiver["f_foret"][0, 1]
+    # Air presque saturé et plein soleil : ni sursaturation, ni perte de vapeur.
+    met["ea"] = 0.98 * es_kpa(t)
+    a = fo.air_foret(met, pd.to_datetime(["2026-07-10T00:00", "2026-07-10T12:00"]), l, CFG)
+    assert (a["ea"] <= es_kpa(a["t"]) + 1e-12).all()
+    np.testing.assert_allclose(a["ea"][1, 0], met["ea"][1, 0])

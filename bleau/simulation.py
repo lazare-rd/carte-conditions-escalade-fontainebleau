@@ -92,6 +92,7 @@ def simuler_point(cfg, serie: xr.Dataset, couches, lat, lon, n_pas=None, **chang
         debut = 1 if n in ("pluie", "ssrd", "strd") else 0
         if np.isnan(v[debut:]).any():
             raise ValueError(f"Série météo incomplète ({n}) : {serie.attrs.get('heures_manquantes')}")
+    air, met = met, fo.air_foret(met, heures, lieu, cfg)        # `air` : AROME, pour V0 et l'affichage
     p, s = rocher.parametres(cfg, **change), rocher.parametres_score(cfg)
     n_pas = n_pas or round(3600 / cfg["rocher"]["pas_s"])
     seuil, nh = cfg["score"]["seuil_sec"], len(heures)
@@ -148,7 +149,9 @@ def simuler_point(cfg, serie: xr.Dataset, couches, lat, lon, n_pas=None, **chang
               "tau_direct", "tau_diffus", "soleil_visible"):
         ds[n] = ("heure", vide(np.array([float(f[n][0]) for f in par_heure])))
     for n, v in met.items():
-        ds[f"air_{n}"] = ("heure", v[:, 0])
+        ds[f"air_{n}" if n != "f_foret" else n] = ("heure", v[:, 0])
+    for n in ("t", "ea"):
+        ds[f"arome_{n}"] = ("heure", air[n][:, 0])
     v10 = np.hypot(met["u10"], met["v10"])
-    ds["score_v0"] = ("heure", score_v0(met["t"], met["ea"], v10, met["pluie"], s)[0][:, 0])
+    ds["score_v0"] = ("heure", score_v0(air["t"], air["ea"], v10, air["pluie"], s)[0][:, 0])
     return ds

@@ -137,7 +137,7 @@ La fiche s'ouvre en 1 à 3 secondes :
   « Rocher pas encore sec, ne grimpez pas » dès qu'il reste de l'eau, en surface ou dessous.
 - **Pourquoi ce vent :** du vent prévu à 10 m au vent sur la face, facteur par facteur. × 0,40 pour le
   couvert veut dire que les arbres ne laissent passer que 40 % du vent.
-- **Météo et terrain :** air, pluie avant et après les arbres, soleil, altitude, couvert.
+- **Météo et terrain :** air prévu par AROME et air corrigé sous les arbres, pluie avant et après les arbres, soleil, altitude, couvert.
 - **Courbes :** survolez pour lire les valeurs, cliquez pour aller à cette heure.
 
 La courbe « Composantes » montre d'où vient un mauvais score :
@@ -198,6 +198,7 @@ Tout est dans `config.yaml`, commenté. Relancez `calculer`, puis `servir`, apr�
 |---|---|
 | `serveur: port` | le port 8000 est déjà pris |
 | `vent: k_local`, `k_amont` | le vent en forêt paraît trop faible (baissez) ou trop fort (augmentez) |
+| `foret: humidification`, `refroidissement` | l'air en forêt paraît trop sec (augmentez) ou trop humide (baissez) |
 | `rocher: Wmax`, `D` | le rocher sèche plus vite ou plus lentement qu'en réalité |
 | `score: marge_rosee` | par temps humide, le score paraît trop bas (baissez) ou trop haut (augmentez) |
 | `score: t_chaud_plein`, `t_chaud_nul` | votre tolérance à la chaleur |
@@ -227,8 +228,11 @@ que la zone pilote.
 **Pas encore fait :** le formulaire d'observation et la commande `evaluer`, qui devaient comparer les
 scores V1 et V0 à des relevés. Rien ne prouve donc que V1 prédit mieux que V0.
 
-- Hors périmètre : comptes utilisateur, déploiement, dévers, forme réelle des blocs, microclimat
-  forestier de température et d'humidité.
+- Hors périmètre : comptes utilisateur, déploiement, dévers, forme réelle des blocs.
+- L'air sous les arbres est corrigé par une règle simple (jusqu'à 2 °C plus frais au soleil, jusqu'à
+  30 % moins sec). Les 30 % sont une estimation, et rien n'a été vérifié en hiver.
+- Des observations de terrain ont montré que le modèle était trop optimiste avant cette correction et
+  la marge de 2 °C ; leur effet n'a pas encore été confronté à des relevés.
 - Le grès n'absorbe pas l'humidité de l'air. Pour en tenir compte, le score baisse dès que la roche est
   à moins de 2 °C du point de rosée. Cette marge est un choix, pas une mesure.
 - Un score de 0,75 peut correspondre à un grès encore humide sous la surface : la fiche du point le

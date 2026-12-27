@@ -36,6 +36,33 @@ def _par_type(types, resineux, feuillu):
     return v
 
 
+def _pai(types, date, cfg):
+    p = cfg["soleil"]
+    hiver = p["pai_feuillu_hiver"]
+    return _par_type(types, p["pai_resineux"], hiver + feuillage(date) * (p["pai_feuillu_ete"] - hiver))
+
+
+def facteur_foret(lieu, date, cfg):
+    """F, de 0 (découvert) à 1 : couvert à 100 m x part de lumière retenue par le feuillage."""
+    couvert = (lieu["couvert_local"] + lieu["couvert_amont"].mean(0)) / 2
+    return couvert * (1 - np.exp(-cfg["soleil"]["extinction"] * _pai(lieu["type"], date, cfg)))
+
+
+def air_foret(met, heures, lieu, cfg) -> dict:
+    """Météo sous les arbres : air plus frais au soleil, et moins sec. Ajoute `f_foret`.
+
+    Seuls t et ea (kPa) changent. L'air ne perd jamais de vapeur et ne dépasse pas la saturation.
+    """
+    p = cfg["foret"]
+    f = np.stack([facteur_foret(lieu, h, cfg) for h in heures])
+    soleil = np.clip(np.nan_to_num(met["ssrd"]) / p["plein_soleil"], 0, 1)
+    t = met["t"] - p["refroidissement"] * f * soleil
+    deficit = np.maximum(0, es_kpa(met["t"]) - met["ea"]) * (1 - p["humidification"] * f)
+    sature = es_kpa(t)
+    ea = np.minimum(np.maximum(met["ea"], sature - deficit), sature)
+    return {**met, "t": t, "ea": ea, "f_foret": f}
+
+
 def interpoler_direction(couche, azimut):
     """couche (n_directions, points), azimut (points,) : interpolation linéaire circulaire."""
     n = couche.shape[0]
@@ -66,9 +93,7 @@ def rayonnement(ssrd, hauteur, azimut, date, lieu, cfg) -> dict:
     s = cfg["soleil"]
     dni, dif = separer(ssrd, hauteur, date, s["zenith_max"])
     c, svf = lieu["couvert_local"], lieu["svf"]
-    f = feuillage(date)
-    pai = _par_type(lieu["type"], s["pai_resineux"],
-                    s["pai_feuillu_hiver"] + f * (s["pai_feuillu_ete"] - s["pai_feuillu_hiver"]))
+    pai = _pai(lieu["type"], date, cfg)
     sin_h = np.sin(np.radians(hauteur))
     visible = hauteur > np.maximum(0, interpoler_direction(lieu["horizon"], np.full(len(c), azimut)))
     tau_dir = np.where(visible, 1 - c * (1 - np.exp(-s["extinction"] * pai / max(sin_h, 1e-3))), 0.0)
