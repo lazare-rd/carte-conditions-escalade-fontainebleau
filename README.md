@@ -157,6 +157,9 @@ La fiche s'ouvre en 1 à 3 secondes :
   « Après la fin de la prévision » veut dire que la face ne sèche pas d'ici là.
 - **Phrase d'explication :** ce qui limite le score, du plus gênant au moins gênant. Elle affiche
   « Rocher pas encore sec, ne grimpez pas » dès qu'il reste de l'eau en surface.
+- **Pluie reçue en 48 h :** quantité tombée sur la face choisie, part poussée par le vent, d'où venait ce vent
+  et heure à laquelle l'essentiel (90 %) était tombé. Une face peut rester mouillée à cause d'un vent de la veille, même s'il a tourné
+  depuis. La courbe du même nom compare les cinq faces.
 - **Pourquoi ce vent :** du vent prévu à 100 m au vent sur la face, facteur par facteur. Relief : plus de 1
   sur une crête, 0,25 dans un creux abrité, avec la déviation du vent si elle atteint 5°. Arbres et hauteur :
   0,48 en terrain ouvert, 0,03 au minimum sous un couvert dense.

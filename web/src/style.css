@@ -76,6 +76,7 @@ th, td { padding: 4px 6px; border-bottom: 1px solid var(--trait); vertical-align
 .total td { font-weight: 600; }
 .total small { font-weight: 400; }
 .pourquoi { margin-top: 10px; }
+.eau { margin-top: 6px; }
 .v0 { color: var(--gris); font-size: 13px; margin-top: 4px; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
 dt { color: var(--gris); }

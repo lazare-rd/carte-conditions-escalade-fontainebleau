@@ -50,6 +50,16 @@ function pourquoi(p: Point, k: number, f: number): string {
     (limites.length ? limites.join(" ; ") : "rocher sec, loin du point de rosée") + ".";
 }
 
+/** Pluie reçue par la face depuis 48 h, part poussée par le vent et date. */
+function eauRecue(p: Point, k: number, f: number): string {
+  const q = p.par_face, h = p.fin_pluie[k][f];
+  if (h == null) return "Pluie reçue en 48 h : aucune, ou des traces.";
+  const vent = q.pluie_poussee[k][f] ?? 0, o = q.pluie_origine[k][f];
+  return `Pluie reçue en 48 h : <strong>${nb(q.pluie_cumul[k][f], 2)} mm</strong>`
+    + (o != null && vent >= 0.05 ? `, dont ${pc(vent)} poussés par un vent ${de(o).replace("de l'", "d'").replace("du ", "de ")}` : "")
+    + `. L'essentiel était tombé avant ${heureLongue(h)}.`;
+}
+
 export interface Choix { point: Point; k: number; face: number; version: string }
 
 export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>) => void,
@@ -68,6 +78,7 @@ export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>)
         <td>${etatFace(p, k, i)}</td><td>${sechage(p, k, i)}</td></tr>`).join("")}
     </tbody></table>
     <p class="pourquoi">Face ${NOMS[p.faces[f]].toLowerCase()}. ${pourquoi(p, k, f)}</p>
+    <p class="eau">${eauRecue(p, k, f)}</p>
     <p class="v0">Score simple sans terrain (V0) : ${nb(p.score_v0[k], 2)}</p>
     <button class="noter">Noter ce que j'ai vu ici</button>
     <div id="graphes-score"></div>
@@ -110,6 +121,7 @@ export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>)
     { nom: "Condensation", couleur: TEINTES[2], valeurs: gene(col("sec_cond")) },
   ], { min: 0, max: 1, decimales: 2 });
   ajouter("#graphes-score", "Film d'eau par face", "mm", parFace("W"), { min: 0, max: 0.2, decimales: 3 });
+  ajouter("#graphes-score", "Pluie reçue par face en 48 h", "mm", parFace("pluie_cumul"), { min: 0, decimales: 2 });
   ajouter("#graphes-score", "Température de surface par face", "°C", [
     ...parFace("Ts"), { nom: "Point de rosée", couleur: "#191919", valeurs: p.meteo.rosee, tirets: true }]);
   ajouter("#graphes-vent", `Vent, face ${nomFace}`, "m/s", [

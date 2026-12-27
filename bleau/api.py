@@ -203,7 +203,9 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
         s = serie()
         grille.verifier_vent100(s, cfg["amorcage"]["jours"])
         d = simulation.simuler_point(cfg, grille.segment_continu(s), couches(), lat, lon)
-        d = d.sel(heure=[h for h in np.array(m["heures"], "datetime64[ns]") if h in d.heure.values])
+        eau, toutes = simulation.pluie_recue(d, cfg), d.heure.values       # avant de couper l'historique
+        vues = np.isin(toutes, np.array(m["heures"], "datetime64[ns]"))
+        d = d.isel(heure=vues)
         # Composantes et états : départ le plus pessimiste, comme la couleur de la carte.
         pire = d.score.argmin("depart")
         p = d.isel(depart=pire)
@@ -214,10 +216,12 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
             "sec_cond": "sec_cond", "soleil": "sw_face", "vent": "u_loc_face",
             "f_face": "f_face_face", "pluie": "pluie_face", "score": "score_min", "score_max": "score_max",
             "sechage": "temps_sechage"}.items()}
+        faces |= {f"pluie_{n}": _liste(eau[n][vues], c) for n, c in (("cumul", 3), ("poussee", 2), ("origine", 0))}
         return {
             "lat": lat, "lon": lon, "faces": list(FACES),
             "heures": [str(h)[:19] for h in d.heure.values],
-            "par_face": faces, "incertain": d.incertain.values.tolist(),
+            "par_face": faces,
+            "fin_pluie": [[str(toutes[i])[:19] if i >= 0 else None for i in l] for l in eau["fin"][vues]], "incertain": d.incertain.values.tolist(),
             "verglas": p.verglas.values.tolist(),
             "meteo": {"t_arome": _liste(d.arome_t), "hr_arome": _liste(100 * d.arome_ea / es_kpa(d.arome_t)),
                       "f_foret": _liste(d.f_foret), "t": _liste(d.air_t), "hr": _liste(100 * d.air_ea / es_kpa(d.air_t)),

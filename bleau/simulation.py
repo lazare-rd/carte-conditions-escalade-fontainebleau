@@ -78,6 +78,29 @@ def _temps_restant(sec, dt_h):
     return r
 
 
+def pluie_recue(ds, cfg, duree=48, seuil=0.01) -> dict:
+    """D'où vient l'eau de chaque face, sur les `duree` heures qui finissent à chaque heure de ds.
+
+    Tableaux (heures, faces) : cumul (mm), poussee (part de ce cumul amenée par le vent, 0 à 1), origine
+    (provenance du vent local, pondérée par la pluie poussée) et fin (indice de l'heure où 90 % du cumul
+    est tombé : une trace tardive ne compte pas). NaN, ou -1 pour fin, quand le cumul est sous le seuil.
+    """
+    pluie = np.nan_to_num(ds.pluie_face.values)
+    ruis = np.array([1.0] + [cfg["pluie"]["ruissellement"]] * 4)
+    poussee = np.maximum(0, pluie - ruis * np.nan_to_num(ds.pluie_sol.values)[:, None])
+    a = np.radians(np.nan_to_num(ds.origine_locale.values))[:, None]
+    somme = lambda v: pd.DataFrame(v).rolling(duree, min_periods=1).sum().values
+    cumul, vent = somme(pluie), somme(poussee)
+    origine = np.degrees(np.arctan2(somme(poussee * np.sin(a)), somme(poussee * np.cos(a)))) % 360
+    assez, fin = cumul >= seuil, np.full(cumul.shape, -1)
+    for k in range(len(pluie)):
+        d = max(0, k + 1 - duree)
+        fin[k] = d + (np.cumsum(pluie[d:k + 1], 0) >= 0.9 * cumul[k] - 1e-9).argmax(0)
+    return {"cumul": cumul, "poussee": np.where(assez, vent / np.where(assez, cumul, 1), np.nan),
+            "origine": np.where(assez & (vent >= seuil), origine, np.nan),
+            "fin": np.where(assez, fin, -1)}
+
+
 def simuler_point(cfg, serie: xr.Dataset, couches, lat, lon, n_pas=None, **change) -> xr.Dataset:
     """Simulation complète d'un point, deux départs, sorties horaires par face.
 

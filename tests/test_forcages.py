@@ -181,6 +181,21 @@ def test_point_mouille_puis_sec():
     assert (ds.W <= P.Wmax + 1e-12).all() and (ds.score_v0[4] == 0)
 
 
+def test_pluie_recue_par_face():
+    """Averse par vent d'ouest, puis vent de sud : l'origine reste celle du vent pendant la pluie."""
+    s = _serie(72)
+    s["u100"][10:], s["v100"][10:] = 0.0, 10.0
+    ds = simulation.simuler_point(CFG, s, _couches(lieu()), 48.42, 2.62)
+    r = simulation.pluie_recue(ds, CFG)
+    k = 30
+    np.testing.assert_allclose(r["cumul"][k], ds.pluie_face[1:k + 1].sum("heure"))
+    assert r["cumul"][k, OUEST] > r["cumul"][k, SUD] == pytest.approx(0.2 * 6)
+    assert r["origine"][k, OUEST] == pytest.approx(270) and np.isnan(r["origine"][k, SUD])
+    assert r["poussee"][k, OUEST] == pytest.approx(1 - 1.2 / r["cumul"][k, OUEST]) and r["poussee"][k, SUD] < 1e-9
+    assert (r["fin"][k] == 4).all() and (r["fin"][2] == -1).all()
+    assert (r["fin"][60] == -1).all() and (r["cumul"][60] < 1e-9).all()      # plus de 48 h après
+
+
 def test_point_hors_zone_et_serie_trouee():
     c = _couches(lieu())
     with pytest.raises(ValueError, match="hors de la zone"):
