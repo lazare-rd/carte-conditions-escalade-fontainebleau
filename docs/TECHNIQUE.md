@@ -107,6 +107,8 @@ par run et 135 Mo par état. Sur la zone pilote : 35 s.
   motifs gardent la même taille à tous les zooms. Transparent là où rien n'est calculé.
 - `bleau/donnees.py` : couches météo, arbres et relief, sans interpolation. `/api/etat` décrit toutes les
   couches (nom, unité, échelle, vues) et `/api/valeur` lit celle du curseur, avec le score.
+- Le graphique « Ce qui gêne » affiche `1 − sec_film`, `1 − sec_interne`, `1 − sec_cond` et
+  `1 − √(f_T × f_e)`. L'API et `evaluation.csv` gardent les parts sèches (1 = sec).
 - Point : la simulation est refaite à la demande (1 à 3 s) pour donner toutes les composantes.
 - Import d'un GRIB par l'interface : 500 Mo au plus, puis recalcul des cartes.
 

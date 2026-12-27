@@ -97,16 +97,18 @@ export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>)
   const parFace = (n: keyof typeof q): Serie[] => p.faces.map((nom, i) => ({
     nom: NOMS[nom], couleur: TEINTES[i], valeurs: q[n].map((l) => l[i]), epais: i === f }));
   const col = (n: keyof typeof q) => q[n].map((l) => l[f]);
+  // Le modèle calcule des parts « sèches » (1 = rien à signaler) ; on affiche la gêne, dans l'autre sens.
+  const gene = (l: N[]) => l.map((x) => (x == null ? null : 1 - x));
   const adher = q.f_T.map((l, i) => (l[f] == null ? null : Math.sqrt(l[f]! * (q.f_e[i][f] ?? 0))));
   const nomFace = NOMS[p.faces[f]].toLowerCase();
   const ajouter = (id: string, titre: string, unite: string, series: Serie[], o: { min?: number; max?: number; decimales?: number } = {}) =>
     el.querySelector(id)!.append(graphe({ titre, unite, series, heures: p.heures, choisie: k, choisir: (i) => changer({ k: i }), ...o }, larg));
   ajouter("#graphes-score", "Score par face", "0 à 1", parFace("score"), { min: 0, max: 1, decimales: 2 });
-  ajouter("#graphes-score", `Composantes, face ${nomFace}`, "0 à 1 ; le score est leur produit", [
-    { nom: "Film d'eau", couleur: TEINTES[0], valeurs: col("sec_film") },
-    { nom: "Eau interne", couleur: TEINTES[1], valeurs: col("sec_interne") },
-    { nom: "Condensation", couleur: TEINTES[2], valeurs: col("sec_cond") },
-    { nom: "Adhérence", couleur: TEINTES[3], valeurs: adher },
+  ajouter("#graphes-score", `Ce qui gêne, face ${nomFace}`, "0 = rien, 1 = au maximum", [
+    { nom: "Film d'eau", couleur: TEINTES[0], valeurs: gene(col("sec_film")) },
+    { nom: "Eau interne", couleur: TEINTES[1], valeurs: gene(col("sec_interne")) },
+    { nom: "Condensation", couleur: TEINTES[2], valeurs: gene(col("sec_cond")) },
+    { nom: "Perte d'adhérence", couleur: TEINTES[3], valeurs: gene(adher) },
   ], { min: 0, max: 1, decimales: 2 });
   ajouter("#graphes-score", "Film d'eau par face", "mm", parFace("W"), { min: 0, max: 0.1, decimales: 3 });
   ajouter("#graphes-score", "Température de surface par face", "°C", [
