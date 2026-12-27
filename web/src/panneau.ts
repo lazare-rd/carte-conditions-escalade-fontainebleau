@@ -101,7 +101,7 @@ export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>)
   const ajouter = (id: string, titre: string, unite: string, series: Serie[], o: { min?: number; max?: number; decimales?: number } = {}) =>
     el.querySelector(id)!.append(graphe({ titre, unite, series, heures: p.heures, choisie: k, choisir: (i) => changer({ k: i }), ...o }, larg));
   ajouter("#graphes-score", "Score par face", "0 à 1", parFace("score"), { min: 0, max: 1, decimales: 2 });
-  ajouter("#graphes-score", `Ce qui gêne, face ${nomFace}`, "0 = rien, 1 = au maximum", [
+  ajouter("#graphes-score", `Composantes, face ${nomFace}`, "0 = rien, 1 = au maximum", [
     { nom: "Film d'eau", couleur: TEINTES[0], valeurs: gene(col("sec_film")) },
     { nom: "Eau interne", couleur: TEINTES[1], valeurs: gene(col("sec_interne")) },
     { nom: "Condensation", couleur: TEINTES[2], valeurs: gene(col("sec_cond")) },
