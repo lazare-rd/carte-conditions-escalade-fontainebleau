@@ -14,6 +14,10 @@ Pour installer et utiliser l'application, voir le [README](../README.md).
   Il n'y a pas d'infrarouge descendant. Leur archive stocke `shortwave_radiation` avec une
   conversion erronée (× 1,296, documentée dans leur code source) ; elle est corrigée à la lecture
   et a été vérifiée contre le GRIB d'origine du même run.
+- **Vent à 100 m** (`u100`, `v100`) : pris chez Open-Meteo pour tous les runs. Météo-France ne le publie
+  que dans HP1 (800 Mo par tranche de 6 h, en direction et vitesse). `completer_vent100`, lancé par
+  `telecharger` et `amorcer`, l'ajoute aux runs archivés des 14 derniers jours qui ne l'ont pas.
+  Comparé au HP1 d'origine (run du 27/12/2026 03 h, échéances 0 et 3 h) : écart d'au plus 0,06 m/s, l'arrondi.
 
 ## Couches de terrain
 
@@ -109,6 +113,16 @@ par run et 135 Mo par état. Sur la zone pilote : 35 s.
 - Le graphique « Ce qui gêne » affiche `1 − sec_film`, `1 − sec_interne` et `1 − sec_cond`. L'API et `evaluation.csv` gardent les parts sèches (1 = sec).
 - Point : la simulation est refaite à la demande (1 à 3 s) pour donner toutes les composantes.
 - Import d'un GRIB par l'interface : 500 Mo au plus, puis recalcul des cartes.
+
+### Utiliser le vent à 100 m dans le modèle
+
+Il est archivé, mis en série et interpolé au point comme les autres champs : `met["u100"]` et
+`met["v100"]` sont déjà disponibles dans `simulation.forcer`, et `air_u100`, `air_v100` dans la sortie de
+`simuler_point`. Rien ne les lit encore. Pour s'en servir :
+
+1. décider quoi faire quand ils valent NaN (champ facultatif : runs anciens, Open-Meteo en retard) ;
+2. les ajouter à l'empreinte météo (`_empreintes_jours` dans `bleau/grille.py`), sinon un état calculé
+   sans eux serait réutilisé, et augmenter `VERSION`.
 
 ## Conventions
 

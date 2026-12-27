@@ -33,8 +33,9 @@ def forcages(ds, bil: Bilineaire, altitude_fine, gradient=-0.0065) -> dict:
     """Interpole un Dataset d'archive et corrige T de l'altitude.
 
     La pression de vapeur est conservée, puis plafonnée à la saturation.
+    u100 et v100 peuvent être NaN (voir archive.FACULTATIFS).
     """
     t = bil(ds.t2m.values) + gradient * (altitude_fine - bil(ds.alt.values))
     ea = bil(es_kpa(ds.t2m.values) * ds.hr.values / 100)
     return {"t": t, "ea": np.minimum(ea, es_kpa(t)),
-            **{n: bil(ds[n].values) for n in ("u10", "v10", "pluie", "ssrd", "strd")}}
+            **{n: bil(ds[n].values) for n in ("u10", "v10", "u100", "v100", "pluie", "ssrd", "strd")}}

@@ -25,6 +25,7 @@ CUMULS = {"pluie", "ssrd", "strd"}
 LIBELLES = {
     "t2m": "température à 2 m", "hr": "humidité relative à 2 m",
     "u10": "vent zonal à 10 m", "v10": "vent méridien à 10 m",
+    "u100": "vent zonal à 100 m", "v100": "vent méridien à 100 m",
     "pluie": "précipitations", "ssrd": "rayonnement solaire descendant",
     "alt": "altitude du modèle", "strd": "infrarouge descendant",
 }
@@ -37,7 +38,7 @@ CODES_G2 = {
     (0, 3, 4): "geopotentiel", (0, 3, 5): "alt", (0, 3, 6): "alt", (0, 6, 1): "nebulosite",
 }
 NOMS = {
-    "2t": "t2m", "2r": "hr", "2d": "td2m", "10u": "u10", "10v": "v10", "tp": "pluie",
+    "2t": "t2m", "2r": "hr", "2d": "td2m", "10u": "u10", "10v": "v10", "100u": "u100", "100v": "v100", "tp": "pluie",
     "ssrd": "ssrd", "strd": "strd", "orog": "alt", "tcc": "nebulosite",
 }
 
@@ -62,12 +63,12 @@ def _identifier(h) -> str | None:
         if nom in ("t", "r", "td"):
             nom = {"t": "t2m", "r": "hr", "td": "td2m"}[nom] if niveau == 2 else None
         elif nom in ("u", "v"):
-            nom = f"{nom}10" if niveau == 10 and type_niv == "heightAboveGround" else None
+            nom = f"{nom}{niveau}" if niveau in (10, 100) and type_niv == "heightAboveGround" else None
         elif nom in ("alt", "geopotentiel") and type_niv != "surface":
             nom = None
     elif nom is None and court == "z" and type_niv == "surface":
         nom = "geopotentiel"
-    if nom in ("t2m", "hr", "td2m", "u10", "v10") and not instantane:
+    if nom in ("t2m", "hr", "td2m", "u10", "v10", "u100", "v100") and not instantane:
         return None
     return nom
 

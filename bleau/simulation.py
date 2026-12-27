@@ -8,6 +8,7 @@ from pyproj import Transformer
 
 from . import forcages as fo
 from . import rocher, terrain
+from .meteo.archive import FACULTATIFS
 from .meteo.interpolation import Bilineaire, forcages as interpoler
 from .physique import es_kpa
 
@@ -90,7 +91,7 @@ def simuler_point(cfg, serie: xr.Dataset, couches, lat, lon, n_pas=None, **chang
     heures = pd.DatetimeIndex(serie.heure.values)
     for n, v in met.items():
         debut = 1 if n in ("pluie", "ssrd", "strd") else 0
-        if np.isnan(v[debut:]).any():
+        if n not in FACULTATIFS and np.isnan(v[debut:]).any():
             raise ValueError(f"Série météo incomplète ({n}) : {serie.attrs.get('heures_manquantes')}")
     air, met = met, fo.air_foret(met, heures, lieu, cfg)        # `air` : AROME, pour V0 et l'affichage
     p, s = rocher.parametres(cfg, **change), rocher.parametres_score(cfg)
