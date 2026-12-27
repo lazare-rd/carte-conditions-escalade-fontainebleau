@@ -164,11 +164,24 @@ def sous_couvert(pluie, reservoir, evaporation, lieu, date, cfg):
     return trop, np.maximum(0, total - trop - evaporation)
 
 
-def pluie_faces(pluie_sol, v, cfg):
+def derive(pluie, lieu, date, cfg):
+    """Dérive des gouttes (s/m) : vitesse horizontale de l'eau / (vent x pluie au sol).
+
+    Entre les arbres et à travers le feuillage, la taille des gouttes suit la pluie qui tombe au-dessus.
+    Sous le couvert, une part s'égoutte en gouttes plus grosses, que le vent pousse moins.
+    """
+    p, f = cfg["pluie"], feuillage(date)
+    nu = p["egouttage_sans_feuilles"]
+    part = lieu["couvert_local"] * _par_type(lieu["type"], p["egouttage_resineux"],
+                                             nu + f * (p["egouttage_feuilles"] - nu))
+    libre = p["battante"] * np.maximum(pluie, 0.01) ** (p["battante_exposant"] - 1)
+    return (1 - part) * libre + part * p["derive_egouttage"]
+
+
+def pluie_faces(pluie_sol, derive_gouttes, v, cfg):
     p = cfg["pluie"]
     r = np.empty((5, len(pluie_sol)))
     r[0] = pluie_sol
     face_au_vent = np.maximum(0, np.cos(np.radians(v["origine_locale"][None] - AZIMUT_FACE[1:, None])))
-    r[1:] = (p["battante"] * v["u_site"] * pluie_sol ** p["battante_exposant"] * face_au_vent
-             + p["ruissellement"] * pluie_sol)
+    r[1:] = (p["capture"] * derive_gouttes * v["u_site"] * face_au_vent + p["ruissellement"]) * pluie_sol
     return r

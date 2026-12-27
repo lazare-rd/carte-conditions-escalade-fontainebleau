@@ -49,7 +49,7 @@ def forcer(k, met, heures, lieu, lat, lon, reservoir, cfg):
     evap = fo.penman(t, m("ea"), np.hypot(m("u10"), m("v10")), ssrd, strd)   # formule établie pour 10 m
     sol, reservoir = fo.sous_couvert(met["pluie"][k], reservoir, evap, lieu, h, cfg)
     return {**v, **{n: r[n] for n in ("sw", "direct_normal", "tau_direct", "tau_diffus", "soleil_visible")},
-            "lw": fo.infrarouge(strd, t, lieu), "pluie_sol": sol, "pluie": fo.pluie_faces(sol, v, cfg),
+            "lw": fo.infrarouge(strd, t, lieu), "pluie_sol": sol, "pluie": fo.pluie_faces(sol, fo.derive(met["pluie"][k], lieu, h, cfg), v, cfg),
             "hauteur": haut, "azimut": azi}, reservoir
 
 

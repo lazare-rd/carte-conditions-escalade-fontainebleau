@@ -25,7 +25,7 @@ from .meteo.interpolation import Bilineaire, forcages as interpoler
 log = logging.getLogger("bleau")
 ECHELLE_SCORE, ECHELLE_VENT = 200, 20            # uint8 : score * 200, vent * 20 (m/s)
 SCORE = 3                                        # à augmenter si la formule du score change
-VERSION = 4                                      # à augmenter si le modèle change
+VERSION = 5                                      # à augmenter si le modèle change
 
 
 def points(couches, crs):

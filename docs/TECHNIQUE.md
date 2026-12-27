@@ -141,6 +141,21 @@ Mesuré sur la zone pilote : relief de 0,25 à 1,37 (1er et 99e centiles), dévi
 Interpoler entre deux directions coûte moins de 0,02 sur chaque facteur (95e centile). Avec 8 m/s à 100 m, vent
 d'ouest, médiane avant la face : feuillus 1,0 m/s en hiver et 0,3 en été, résineux 0,3, terrain ouvert 3,4.
 
+### Pluie sur une face
+
+    côté = pluie au sol × (0,2 + capture × dérive × vent × cos(angle))          dessus = pluie au sol
+    dérive = (1 − g) × 0,222 × P^(−0,12) + g × 0,125          g = couvert à 20 m × part d'égouttage
+
+- **Dérive** (s/m) : inverse de la vitesse de chute. En terrain ouvert, c'est la formule de Lacy, reprise par
+  ISO 15927-3 : `0,222 × vent × P^0,88`. `P` est la pluie au-dessus des arbres, car c'est elle qui fixe la taille des
+  gouttes, et non ce qui traverse le feuillage.
+- **Égouttage :** 69 % de l'eau sous les feuillus en feuilles et 51 % sous les résineux tombent des arbres (Levia et
+  al. 2019) ; 40 % sous les feuillus nus est une estimation. Ces gouttes de 2 à 4 mm tombent à environ 8 m/s.
+- **Capture :** 0,5, estimation. Le vent contourne le bloc et emporte une partie des gouttes. Sur des façades, les
+  mesures vont de 9 à 120 % de la formule en terrain ouvert (Blocken et Carmeliet 2010), et de 33 à 58 % sur la
+  façade au vent d'un bâtiment de 6 m (Hens 2010). Aucune mesure trouvée sur des blocs.
+- **0,2 :** part de la pluie du dessus reçue par tous les côtés (ruissellement, éclaboussures), estimation.
+
 ## Calcul sur la grille
 
 `bleau/grille.py` simule tous les pixels, par blocs de 40 000 points, depuis le début de l'historique.

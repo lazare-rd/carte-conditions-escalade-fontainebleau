@@ -257,6 +257,7 @@ Pour `vent: relief`, `couvert` ou `directions`, lancez d'abord `vent`.
 | `vent: couvert: hiver_feuillu` | le vent sous les feuillus nus paraît trop faible (baissez) ou trop fort (augmentez) |
 | `vent: relief: abri`, `debut_…`, `plein_…` | les creux paraissent trop ou pas assez abrités |
 | `foret: humidification`, `refroidissement` | l'air en forêt paraît trop sec (augmentez) ou trop humide (baissez) |
+| `pluie: capture` | les faces au vent paraissent trop (baissez) ou pas assez (augmentez) mouillées par rapport aux autres |
 | `rocher: Wmax` | le rocher sèche plus vite (augmentez) ou plus lentement (baissez) qu'en réalité |
 | `rocher: h1` | l'effet du vent sur le séchage paraît trop faible (augmentez) ou trop fort (baissez) |
 | `score: marge_rosee` | par temps humide, le score paraît trop bas (baissez) ou trop haut (augmentez) |
@@ -306,6 +307,8 @@ et Apremont), puis lancez `terrain` (1 minute) et `calculer` (moins d'une minute
 - Le couvert compte tout ce qui dépasse 3 m, bâtiments compris (Barbizon).
 - La BD Forêt V2 est plus ancienne que le LiDAR : des pixels classés « ouvert » portent des arbres.
 - Les précipitations AROME comprennent la neige : elle est traitée comme de l'eau liquide.
+- La pluie poussée par le vent vient de formules établies en terrain ouvert et sur des bâtiments. La part qui
+  touche vraiment un bloc (`pluie: capture`, 0,5) et le ruissellement (0,2) sont des estimations.
 - La quantité d'eau retenue (`Wmax`, 0,2 mm) et l'effet du vent sur l'évaporation (`h0`, `h1`) sont des
   valeurs choisies, pas mesurées sur des blocs. Le temps de séchage est presque proportionnel à `Wmax`.
 

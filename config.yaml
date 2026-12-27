@@ -129,8 +129,14 @@ vent:
 pluie:
   interception: 1.0            # mm par unité de couvert
   interception_sans_feuilles: 0.5
-  battante: 0.222              # pluie battante = battante * u * P^exposant * cos(angle)
+  # Pluie battante = capture x u x cos(angle) x pluie au sol x dérive ; dérive (s/m) = 1 / vitesse de chute.
+  battante: 0.222              # dérive des gouttes de pluie = battante x P^(exposant - 1), P au-dessus des arbres (Lacy)
   battante_exposant: 0.88
+  derive_egouttage: 0.125      # s/m, grosses gouttes tombant des arbres (2 à 4 mm, environ 8 m/s)
+  egouttage_feuilles: 0.69     # part de l'eau sous le couvert qui s'égoutte des arbres (Levia et al. 2019)
+  egouttage_resineux: 0.51     # idem
+  egouttage_sans_feuilles: 0.4 # estimation
+  capture: 0.5                 # part des gouttes qui touchent la face au lieu de la contourner ; estimation
   ruissellement: 0.2           # part de la pluie du dessus reçue par une verticale
 
 rocher:
