@@ -58,7 +58,7 @@ Pour chaque face, à chaque heure :
 | Terme | Vaut 1 quand | Vaut 0 quand |
 |---|---|---|
 | `sec_film` | aucun film d'eau (`W` = 0) | `W` ≥ 0,05 mm |
-| `sec_interne` | le front sec atteint 2 mm de profondeur | eau interne `M` à son maximum (1 mm) |
+| `sec_interne` | le front sec atteint 2,3 mm de profondeur | eau interne `M` à son maximum (1 mm) |
 | `sec_cond` | roche à 2 °C ou plus au-dessus du point de rosée | roche au point de rosée ou en dessous |
 | `f_T` | roche entre 0 et 10 °C | roche à −10 °C ou moins, à 28 °C ou plus |
 | `f_e` | écart de vapeur entre la peau (30 °C) et l'air ≥ 3,5 kPa | écart ≤ 1,5 kPa |

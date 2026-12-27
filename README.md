@@ -200,6 +200,7 @@ Tout est dans `config.yaml`, commenté. Relancez `calculer`, puis `servir`, apr�
 | `vent: k_local`, `k_amont` | le vent en forêt paraît trop faible (baissez) ou trop fort (augmentez) |
 | `foret: humidification`, `refroidissement` | l'air en forêt paraît trop sec (augmentez) ou trop humide (baissez) |
 | `rocher: Wmax`, `D` | le rocher sèche plus vite ou plus lentement qu'en réalité |
+| `score: front_m` | les côtés paraissent secs trop tôt (augmentez) ou trop tard (baissez) |
 | `score: marge_rosee` | par temps humide, le score paraît trop bas (baissez) ou trop haut (augmentez) |
 | `score: t_chaud_plein`, `t_chaud_nul` | votre tolérance à la chaleur |
 
@@ -242,8 +243,8 @@ scores V1 et V0 à des relevés. Rien ne prouve donc que V1 prédit mieux que V0
 - La BD Forêt V2 est plus ancienne que le LiDAR : des pixels classés « ouvert » portent des arbres.
 - Les précipitations AROME comprennent la neige : elle est traitée comme de l'eau liquide.
 - `Wmax` et `D` sont ajustés sur la seule contrainte « 1 à 2 h au soleil et au vent » ; les
-  coefficients de vent sont des estimations non testées. Avec eux, 2 h de séchage au soleil (5 °C, 75 %) demandent 2,5 m/s sur la
-  face, soit par vent d'ouest environ 35 km/h de vent AROME à Apremont et plus de 70 km/h à Isatis.
+  coefficients de vent sont des estimations non testées. Avec eux, 2 h de séchage au soleil (5 °C, 75 %) demandent 3,5 m/s sur la
+  face, soit par vent d'ouest environ 50 km/h de vent AROME à Apremont et plus de 100 km/h à Isatis.
 
 ## Données et licences
 

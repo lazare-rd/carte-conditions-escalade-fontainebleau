@@ -14,7 +14,7 @@ from .grille import ECHELLE_SCORE, ECHELLE_VENT
 # lisible pour un daltonien et en niveaux de gris.
 SCORE = ["#7a0019", "#b8312f", "#de7a35", "#e3b23c", "#b4d65a", "#8df29b"]
 VENT = ["#eef5fd", "#7fb3ee", "#257de0", "#0b3a75"]
-VENT_MAX = 2.5       # m/s, fin d'échelle : vent sur la face qui sèche un bloc en 2 h au soleil
+VENT_MAX = 2.5       # m/s, fin d'échelle
 COTES = slice(1, None)      # « meilleure » et « moyenne » ignorent le dessus : on grimpe sur les côtés
 VUES = (*FACES, "meilleure", "moyenne")
 COUCHES = ("score_v1", "score_v0", "vent")
