@@ -104,7 +104,7 @@ La barre du bas change l'heure affichée (heure de Paris), des 24 h précédant 
 **Couche**
 - **Score du bloc (V1) :** le modèle complet, avec terrain, soleil, vent local et séchage de chaque face.
 - **Score simple (V0) :** la météo seule, sans terrain. Il sert de comparaison.
-- **Vent au niveau du bloc :** en m/s, une fois freiné par les arbres et le relief.
+- **Vent au niveau du bloc :** en m/s, après l'effet du relief et des arbres.
 
 **Face**
 - **Dessus, nord, est, sud ou ouest :** la face du bloc tournée dans cette direction.
@@ -132,8 +132,8 @@ Le menu « Couche » affiche aussi ce que lit le modèle :
 | Groupe | Couches |
 |---|---|
 | Météo AROME (GRIB) | température, humidité, vent à 10 m et à 100 m, pluie, rayonnement solaire, infrarouge du ciel |
-| Arbres (IGN) | type de forêt, couvert à 20 m, couvert à 100 m par direction |
-| Relief (IGN) | altitude, hauteur de l'horizon par direction, ciel visible |
+| Arbres (IGN) | type de forêt, couvert à 20 m, couvert à 100 m par direction, vent restant sous les arbres en été et en hiver |
+| Relief (IGN) | altitude, hauteur de l'horizon par direction, effet du relief sur le vent, ciel visible |
 
 - La météo garde ses mailles d'origine, d'environ 2,5 km, avec la valeur écrite dans chacune. Elle suit
   le curseur des heures ; les arbres et le relief ne changent pas.
@@ -141,9 +141,8 @@ Le menu « Couche » affiche aussi ce que lit le modèle :
   légende. Sur écran tactile, touchez la carte.
 - L'échelle de la météo couvre toutes les heures affichées : elle ne bouge pas d'une heure à l'autre,
   mais change d'une prévision à l'autre.
-- Le vent à 100 m est affiché pour information : le score ne s'en sert pas. Il vient d'Open-Meteo, parfois
-  quelques minutes après le reste. S'il manque (« aucune donnée »), relancez `telecharger` plus tard. Pour
-  l'ajouter aux 14 derniers jours déjà archivés, `telecharger` ou `amorcer` suffit.
+- Le vent à 100 m est celui dont part le modèle. Il vient d'Open-Meteo, parfois quelques minutes après le
+  reste. **S'il manque, `calculer` s'arrête et le dit** : relancez `telecharger` un peu plus tard.
 
 ## Comprendre un point
 
@@ -158,8 +157,9 @@ La fiche s'ouvre en 1 à 3 secondes :
   « Après la fin de la prévision » veut dire que la face ne sèche pas d'ici là.
 - **Phrase d'explication :** ce qui limite le score, du plus gênant au moins gênant. Elle affiche
   « Rocher pas encore sec, ne grimpez pas » dès qu'il reste de l'eau, en surface ou dessous.
-- **Pourquoi ce vent :** du vent prévu à 10 m au vent sur la face, facteur par facteur. × 0,40 pour le
-  couvert veut dire que les arbres ne laissent passer que 40 % du vent.
+- **Pourquoi ce vent :** du vent prévu à 100 m au vent sur la face, facteur par facteur. Relief : plus de 1
+  sur une crête, 0,25 dans un creux abrité, avec la déviation du vent si elle atteint 5°. Arbres et hauteur :
+  0,48 en terrain ouvert, 0,03 au minimum sous un couvert dense.
 - **Météo et terrain :** air prévu par AROME et air corrigé sous les arbres, pluie avant et après les arbres, soleil, altitude, couvert.
 - **Courbes :** survolez pour lire les valeurs, cliquez pour aller à cette heure.
 
@@ -217,6 +217,7 @@ est dans `donnees/cron.log`.
 Dans l'application : « Données météo », choisir le fichier, « Importer ». Les cartes sont recalculées.
 Le fichier doit être un GRIB1 ou GRIB2 d'AROME, de 500 Mo au plus, avec température, humidité,
 vent à 10 m, pluie et rayonnement solaire. S'il manque une variable, le message dit laquelle.
+Sans vent à 100 m dans le fichier, lancez aussi `telecharger`.
 
 Ou en ligne de commande, suivi de `calculer` :
 
@@ -239,17 +240,20 @@ Ou en ligne de commande, suivi de `calculer` :
 | `evaluer` | compare vos observations aux scores V1 et V0 |
 | `resume` | contenu et valeurs extrêmes des données météo |
 | `terrain` | couches de terrain, avec images de contrôle |
-| `vent` | image du vent local par vent d'ouest et de nord-est |
+| `vent` | refait les couches de vent après un changement de réglage, avec une image ; sans téléchargement |
 | `sechage` | durées de séchage selon le vent |
 
 ## Réglages
 
 Tout est dans `config.yaml`, commenté. Relancez `calculer`, puis `servir`, après un changement.
+Pour `vent: relief`, `couvert` ou `directions`, lancez d'abord `vent`.
 
 | Réglage | Quand y toucher |
 |---|---|
 | `serveur: port` | le port 8000 est déjà pris |
-| `vent: k_local`, `k_amont` | le vent en forêt paraît trop faible (baissez) ou trop fort (augmentez) |
+| `vent: couvert: cd` | le vent en forêt paraît trop faible (baissez) ou trop fort (augmentez) |
+| `vent: couvert: hiver_feuillu` | le vent sous les feuillus nus paraît trop faible (baissez) ou trop fort (augmentez) |
+| `vent: relief: abri`, `debut_…`, `plein_…` | les creux paraissent trop ou pas assez abrités |
 | `foret: humidification`, `refroidissement` | l'air en forêt paraît trop sec (augmentez) ou trop humide (baissez) |
 | `rocher: Wmax`, `D` | le rocher sèche plus vite ou plus lentement qu'en réalité |
 | `score: front_m` | les côtés paraissent secs trop tôt (augmentez) ou trop tard (baissez) |
@@ -274,6 +278,9 @@ et Apremont), puis lancez `terrain` (1 minute) et `calculer` (moins d'une minute
 | « Cartes calculées par une version précédente » | lancez `calculer` |
 | « Déjà en cours » | un autre téléchargement ou calcul tourne : attendez qu'il finisse |
 | Longs messages `HDF5-DIAG … No such file or directory` à propos d'un `.tmp` | sans gravité : HDF5 les affiche en créant un fichier, qui est bien écrit |
+| « Vent AROME à 100 m absent » | relancez `telecharger` un peu plus tard ; pour des jours plus anciens, `amorcer --jours N` |
+| « Réglages du vent modifiés » | lancez `vent`, puis `calculer` |
+| « Couche absente … f_relief.tif » | terrain d'une version précédente : refaites l'étape 4 de l'installation |
 | Prévision ancienne | lancez `telecharger`, `calculer`, puis rechargez la page |
 | Score visible mais pas le fond de carte | le Plan IGN demande une connexion internet |
 | Rien ne s'explique | `resume` montre ce que contiennent les données météo |
@@ -291,13 +298,15 @@ et Apremont), puis lancez `terrain` (1 minute) et `calculer` (moins d'une minute
   à moins de 2 °C du point de rosée. Cette marge est un choix, pas une mesure.
 - Un score de 0,75 peut correspondre à un grès encore humide sous la surface : la fiche du point le
   signale, la couleur seule ne le montre pas.
-- Le relief ne fait que freiner le vent : l'accélération sur les crêtes et platières n'est pas modélisée.
+- Vent : les seuils d'abri et la valeur 0,25 sont des hypothèses. L'air est supposé neutre : la nuit par temps
+  calme, le vent près du sol est sans doute surestimé. Les tourbillons et rafales ne sont pas modélisés.
+- Le LiDAR a été volé sans feuilles (janvier à mars 2024) : la densité des feuillus peut être sous-estimée.
 - Le couvert compte tout ce qui dépasse 3 m, bâtiments compris (Barbizon).
 - La BD Forêt V2 est plus ancienne que le LiDAR : des pixels classés « ouvert » portent des arbres.
 - Les précipitations AROME comprennent la neige : elle est traitée comme de l'eau liquide.
 - `Wmax` et `D` sont ajustés sur la seule contrainte « 1 à 2 h au soleil et au vent » ; les
-  coefficients de vent sont des estimations non testées. Avec eux, 2 h de séchage au soleil (5 °C, 75 %) demandent 3,5 m/s sur la
-  face, soit par vent d'ouest environ 50 km/h de vent AROME à Apremont et plus de 100 km/h à Isatis.
+  coefficients de vent sont des estimations non testées. Avec eux, 2 h de séchage au soleil (5 °C, 75 %)
+  demandent 3,5 m/s sur la face : en terrain ouvert et plat, environ 7 m/s (26 km/h) à 100 m.
 
 ## Données et licences
 

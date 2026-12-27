@@ -116,23 +116,29 @@ def infrarouge(strd, t_air, lieu):
 
 # --- Vent ---------------------------------------------------------------------
 
-def vent(u10, v10, lieu, cfg) -> dict:
-    """Vent au niveau de chaque face, avec chaque facteur d'atténuation."""
+def couvert_vent(lieu, origine, date):
+    """Vent à 1,5 m / vent à 100 m selon les arbres ; entre hiver et été, moyenne géométrique."""
+    f = feuillage(date)
+    hiver, ete = (interpoler_direction(lieu[n], origine) for n in ("couvert_hiver", "couvert_ete"))
+    return hiver ** (1 - f) * ete ** f
+
+
+def vent(u100, v100, lieu, date, cfg) -> dict:
+    """Vent au niveau de chaque face, avec chaque facteur. Voir vent.py pour le relief et le couvert."""
     p = cfg["vent"]
-    vitesse = np.hypot(u10, v10)
-    origine = np.degrees(np.arctan2(-np.asarray(u10), -np.asarray(v10))) % 360
-    f_local = np.exp(-p["k_local"] * lieu["couvert_local"])
-    f_amont = np.exp(-p["k_amont"] * interpoler_direction(lieu["couvert_amont"], origine))
-    f_relief = np.clip(1 - interpoler_direction(lieu["horizon"], origine) / p["relief_angle"],
-                       p["relief_min"], 1)
-    site = vitesse * p["reduction"] * f_local * f_amont * f_relief
-    angle = ecart_angle(origine[None], AZIMUT_FACE[1:, None])
+    vitesse = np.hypot(u100, v100)
+    origine = np.degrees(np.arctan2(-np.asarray(u100), -np.asarray(v100))) % 360
+    f_relief = interpoler_direction(lieu["f_relief"], origine)
+    f_couvert = couvert_vent(lieu, origine, date)
+    locale = (origine + interpoler_direction(lieu["deviation"], origine)) % 360
+    site = vitesse * f_relief * f_couvert
+    angle = ecart_angle(locale[None], AZIMUT_FACE[1:, None])
     f_face = np.empty((5, len(vitesse)))
     f_face[0] = p["face_dessus"]
     f_face[1:] = np.interp(angle, [0, 90, 180], [p["face_au_vent"], p["face_cote"], p["face_sous_vent"]])
     return {"u_loc": np.maximum(p["u_min"], site * f_face), "u_site": site, "origine": origine,
-            "vitesse": vitesse, "f_reduction": p["reduction"], "f_local": f_local,
-            "f_amont": f_amont, "f_relief": f_relief, "f_face": f_face}
+            "origine_locale": locale, "vitesse": vitesse, "f_relief": f_relief, "f_couvert": f_couvert,
+            "f_face": f_face}
 
 
 # --- Pluie --------------------------------------------------------------------
@@ -162,7 +168,7 @@ def pluie_faces(pluie_sol, v, cfg):
     p = cfg["pluie"]
     r = np.empty((5, len(pluie_sol)))
     r[0] = pluie_sol
-    face_au_vent = np.maximum(0, np.cos(np.radians(v["origine"][None] - AZIMUT_FACE[1:, None])))
+    face_au_vent = np.maximum(0, np.cos(np.radians(v["origine_locale"][None] - AZIMUT_FACE[1:, None])))
     r[1:] = (p["battante"] * v["u_site"] * pluie_sol ** p["battante_exposant"] * face_au_vent
              + p["ruissellement"] * pluie_sol)
     return r
