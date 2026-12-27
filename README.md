@@ -131,7 +131,7 @@ Le menu « Couche » affiche aussi ce que lit le modèle :
 
 | Groupe | Couches |
 |---|---|
-| Météo AROME (GRIB) | température, humidité, vent, pluie, rayonnement solaire, infrarouge du ciel |
+| Météo AROME (GRIB) | température, humidité, vent à 10 m et à 100 m, pluie, rayonnement solaire, infrarouge du ciel |
 | Arbres (IGN) | type de forêt, couvert à 20 m, couvert à 100 m par direction |
 | Relief (IGN) | altitude, hauteur de l'horizon par direction, ciel visible |
 
@@ -141,6 +141,9 @@ Le menu « Couche » affiche aussi ce que lit le modèle :
   légende. Sur écran tactile, touchez la carte.
 - L'échelle de la météo couvre toutes les heures affichées : elle ne bouge pas d'une heure à l'autre,
   mais change d'une prévision à l'autre.
+- Le vent à 100 m est affiché pour information : le score ne s'en sert pas. Il vient d'Open-Meteo, parfois
+  quelques minutes après le reste. S'il manque (« aucune donnée »), relancez `telecharger` plus tard. Pour
+  l'ajouter aux 14 derniers jours déjà archivés, `telecharger` ou `amorcer` suffit.
 
 ## Comprendre un point
 

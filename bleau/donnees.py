@@ -34,6 +34,10 @@ CHAMPS_METEO = {
     "meteo_hr": dict(nom="Humidité relative à 2 m", unite="%", dec=0, couleurs=BLEU, pas=5, zero=False, note=_MAILLE),
     "meteo_vent": dict(nom="Vent à 10 m", unite="m/s", dec=1, couleurs=BLEU, pas=1, zero=True,
                        note=_MAILLE + " La flèche montre où va le vent."),
+    "meteo_vent100": dict(nom="Vent à 100 m", unite="m/s", dec=1, couleurs=BLEU, pas=1, zero=True,
+                          note="Vent AROME à 100 m au-dessus du sol, valeur d'origine de chaque maille (environ "
+                               "2,5 km), copiée par Open-Meteo. La flèche montre où va le vent. "
+                               "Le score n'en tient pas compte."),
     "meteo_pluie": dict(nom="Pluie", unite="mm", dec=1, couleurs=BLEU, pas=1, zero=True,
                         note=_MAILLE + " Cumul de l'heure qui se termine."),
     "meteo_ssrd": dict(nom="Rayonnement solaire", unite="W/m²", dec=0, couleurs=ORANGE, pas=50, zero=True,
@@ -41,6 +45,7 @@ CHAMPS_METEO = {
     "meteo_strd": dict(nom="Infrarouge du ciel", unite="W/m²", dec=0, couleurs=ORANGE, pas=10, zero=False,
                        note=_MAILLE + " Moyenne de l'heure qui se termine."),
 }
+VENTS = {"meteo_vent": ("u10", "v10"), "meteo_vent100": ("u100", "v100")}
 CHAMPS_TERRAIN = {
     "arbres_type": dict(groupe=ARBRES, nom="Type de forêt", unite="", dec=0,
                         note="BD Forêt V2, au pas de 25 m. « Ouvert » : ni forêt ni bois."),
@@ -60,8 +65,8 @@ CHAMPS_TERRAIN = {
 
 
 def _meteo(ds, couche):
-    if couche == "meteo_vent":
-        return np.hypot(ds.u10.values, ds.v10.values)
+    if couche in VENTS:
+        return np.hypot(*(ds[n].values for n in VENTS[couche]))
     return ds[{"meteo_t": "t2m"}.get(couche, couche[6:])].values
 
 
@@ -107,12 +112,12 @@ def champ_terrain(couches, couche, vue) -> np.ndarray:
 
 
 def champ_meteo(serie, couche, heure):
-    """(valeurs (lat, lon), u, v) d'une heure, ou None si l'heure n'est pas archivée."""
+    """(valeurs (lat, lon), u, v du vent affiché) d'une heure, ou None si l'heure n'est pas archivée."""
     h = np.datetime64(pd.Timestamp(heure), "ns")
     if h not in serie.heure.values:
         return None
     ds = serie.sel(heure=h)
-    return _meteo(ds, couche), ds.u10.values, ds.v10.values
+    return _meteo(ds, couche), *(ds[n].values for n in VENTS.get(couche, VENTS["meteo_vent"]))
 
 
 def couleurs(valeurs, desc) -> np.ndarray:
@@ -163,7 +168,7 @@ def image_meteo(champ, desc, lat, lon, cadre, l, h, densite=1.0) -> bytes:
     i, j = _indice(lat, lats)[:, None], _indice(lon, lons)[None]
     if champ is None:
         return _png(np.zeros((h, l, 4), "uint8"))
-    v, u10, v10 = champ
+    v, ux, vy = champ
     im = Image.fromarray(couleurs(v, desc)[np.where((i >= 0) & (j >= 0), i * len(lon) + j, -1)])
     gx, gy = versm.transform(*np.meshgrid(lon, lat))
     px, py = (gx - x0) / (x1 - x0) * l, (y1 - gy) / (y1 - y0) * h
@@ -171,7 +176,7 @@ def image_meteo(champ, desc, lat, lon, cadre, l, h, densite=1.0) -> bytes:
     if maille < 38 * densite:                                       # trop petit pour être lu
         return _png(im)
     d, police = ImageDraw.Draw(im), ImageFont.load_default(14 * densite)
-    fleche = desc["id"] == "meteo_vent"
+    fleche = desc["id"] in VENTS
     contour = dict(fill="#191919", stroke_width=round(2 * densite), stroke_fill="white")
     for a, b in np.ndindex(v.shape):
         x, y = px[a, b], py[a, b]
@@ -179,9 +184,9 @@ def image_meteo(champ, desc, lat, lon, cadre, l, h, densite=1.0) -> bytes:
             continue
         if fleche:
             y += 11 * densite
-            force = np.hypot(u10[a, b], v10[a, b])
+            force = np.hypot(ux[a, b], vy[a, b])
             if force > 0.1:
-                dx, dy = u10[a, b] / force, -v10[a, b] / force
+                dx, dy = ux[a, b] / force, -vy[a, b] / force
                 cx, cy, r = x, y - 22 * densite, 11 * densite
                 bout = (cx + dx * r, cy + dy * r)
                 pointe = [bout] + [(bout[0] - 9 * densite * (dx * np.cos(t) - dy * np.sin(t)),
