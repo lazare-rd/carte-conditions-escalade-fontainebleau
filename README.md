@@ -14,7 +14,7 @@ Seuls les bois et leurs abords (50 m) sont colorés. À l'est de la longitude 2,
 carte reste vide : l'IGN n'y publie pas encore la hauteur des arbres.
 
 - [Installer](#installer) · [Utiliser au quotidien](#utiliser-au-quotidien) ·
-  [Lire la carte](#lire-la-carte) · [Voir les données](#voir-les-données-derrière-le-score) · [Comprendre un point](#comprendre-un-point)
+  [Pluie mesurée](#pluie-mesurée) · [Lire la carte](#lire-la-carte) · [Voir les données](#voir-les-données-derrière-le-score) · [Comprendre un point](#comprendre-un-point)
 - [Noter ses observations](#noter-ses-observations) · [Automatiser](#automatiser-la-mise-à-jour) · [Importer un GRIB](#importer-un-run-à-la-main) ·
   [Réglages](#réglages) · [Debug](#debug) · [Limites](#limites)
 - [Documentation technique](docs/TECHNIQUE.md) : sources, équations, choix du modèle
@@ -23,7 +23,8 @@ carte reste vide : l'IGN n'y publie pas encore la hauteur des arbres.
 
 Il faut Linux ou macOS (sous Windows : WSL), **Python 3.11 ou plus**, **Node.js 20.19 ou plus**
 (22.12 ou plus en version 22), git, une connexion internet et environ 6 Go de disque.
-L'installation a été vérifiée sous Linux seulement. Aucune clé ni aucun compte météo n'est nécessaire.
+L'installation a été vérifiée sous Linux seulement. Aucune clé ni aucun compte météo n'est nécessaire ;
+une clé gratuite ajoute la [pluie mesurée en direct](#pluie-mesurée).
 
 **1. Récupérer le code** (dépôt privé : votre compte GitHub doit y avoir accès)
 
@@ -98,6 +99,46 @@ couvre environ 2 jours.
 ```bash
 .venv/bin/python -m bleau.cli amorcer
 ```
+
+## Pluie mesurée
+
+L'état du rocher dépend de la pluie des derniers jours. Dès qu'une heure est passée, la pluie **mesurée** autour de la
+forêt y remplace la pluie prévue, pour les trois modèles. La prévision à venir ne change pas.
+
+| | Stations de Météo-France | Radar de pluie |
+|---|---|---|
+| Sans clé | oui, mises à jour une fois par jour | non |
+| Avec une clé gratuite | oui, chaque heure | oui, toutes les 5 minutes |
+
+`telecharger` et `amorcer` récupèrent ce qui est disponible : sans clé, il n'y a rien à faire.
+
+**Ajouter une clé :**
+
+1. Créez un compte sur <https://portail-api.meteofrance.fr>.
+2. Abonnez-vous à « Package Observations » (`DPPaquetObs`) et à « Données Radar » (`DPRadar`).
+3. Générez ensuite une clé (« API Key »), avec la plus longue durée proposée. Une seule sert aux deux.
+4. Collez-la, seule, dans le fichier `donnees/cle_meteofrance.txt`. Git ignore ce dossier. La variable
+   `METEOFRANCE_API_KEY` convient aussi.
+
+**Le radar n'a pas d'archive :** il ne sert que pour les heures où l'ordinateur l'a lu toutes les 5 minutes (10 images sur 12
+au moins). Ajoutez cette ligne à `crontab -e`, avec le bon chemin. Les autres heures utilisent les stations.
+
+```
+*/5 * * * *  cd /chemin/carte-conditions-escalade-fontainebleau && .venv/bin/python -m bleau.cli mesurer >> donnees/cron.log 2>&1
+```
+
+La fiche d'un point suit les nouvelles mesures toute seule ; pour les cartes, relancez `calculer`. La fiche indique
+combien d'heures de pluie sont mesurées, et la couche « Pluie » dit pour chaque heure si elle est mesurée ou prévue.
+
+**Voir et choisir les stations :** les gouttes bleues de la carte sont les stations prises en compte, les blanches en
+pointillé celles qui sont ignorées. Le menu « Stations de pluie » donne pour chacune sa part dans la pluie mesurée, son cumul
+sur 48 h et l'heure de sa dernière mesure.
+
+- Décochez une station pour que les trois modèles l'ignorent, par exemple si sa mesure semble fausse. Le choix est gardé.
+- La fiche d'un point suit aussitôt. Les cartes attendent un calcul : cliquez sur « Recalculer les cartes », qui met à jour le
+  modèle affiché (environ 10 minutes pour toute la forêt, car les 14 jours passés sont refaits).
+- S'il reste moins de 3 stations, la pluie prévue est utilisée. Pour les heures lues par le radar, les stations de la
+  zone (Fontainebleau, Nemours, Milly et Courdimanche) corrigent sa quantité de pluie.
 
 ## Lire la carte
 
@@ -230,7 +271,8 @@ aussi calculé avec les deux autres : la section « Comparaison des modèles » 
 - **« Sec selon 2 modèles sur 3 »** : les modèles ne sont pas d'accord, la prévision est incertaine. S'ils sont d'accord, elle
   est plus solide, pas certaine.
 - « Sec » a le même sens que dans la colonne « Séchage restant », pour la face choisie.
-- La pluie des dernières 48 h est celle que chaque modèle a prévue, pas une mesure.
+- La pluie déjà mesurée est la même pour tous les modèles. Seule la pluie prévue les distingue : la fiche indique combien
+  d'heures sont mesurées.
 - Un modèle absent ou trop ancien est signalé dans sa ligne ; la carte et les autres modèles restent utilisables.
 
 `telecharger` et `amorcer` mettent ces modèles à jour. Il faut 72 h de passé : **sur une installation existante, le premier
@@ -256,6 +298,7 @@ La commande refait le calcul pour chaque lieu et heure notés, avec les réglage
 - **sec ou non sec :** score de Brier de V1, de V0 et d'une réponse constante (plus bas = mieux) ;
 - **adhérence :** corrélation de rang entre le score et votre note (1 = même classement) ;
 - **désaccords :** les cas où le modèle est trop optimiste ou trop pessimiste ;
+- **pluie mesurée :** le score de Brier avec elle, et avec la seule pluie prévue ;
 - **vent :** ce que le modèle calcule quand vous ressentez un vent nul, faible ou fort.
 
 Sous 30 observations, le résultat est « non concluant ». Le détail est dans `donnees/evaluation.csv`.
@@ -298,6 +341,7 @@ Ou en ligne de commande, suivi de `calculer` :
 | `telecharger` | dernière prévision Météo-France, début des précédentes, et runs manquants des autres modèles |
 | `telecharger --jours 14` | historique depuis Météo-France : plus précis qu'`amorcer`, mais 12 Go et environ 20 minutes |
 | `amorcer` | historique depuis Open-Meteo, léger ; l'infrarouge du ciel est alors estimé |
+| `mesurer` | ajoute la pluie mesurée : stations, et radar avec une clé ([détails](#pluie-mesurée)) |
 | `calculer` | cartes horaires de chaque modèle ; `--modele icond2` pour un seul, `--tout` pour repartir de zéro |
 | `importer fichier` | ajoute un GRIB |
 | `evaluer` | compare vos observations aux scores V1 et V0 |
@@ -317,6 +361,7 @@ Pour `vent: relief`, `couvert` ou `directions`, lancez d'abord `vent`.
 | `vent: couvert: cd` | le vent en forêt paraît trop faible (baissez) ou trop fort (augmentez) |
 | `vent: couvert: hiver_feuillu` | le vent sous les feuillus nus paraît trop faible (baissez) ou trop fort (augmentez) |
 | `vent: relief: abri`, `debut_…`, `plein_…` | les creux paraissent trop ou pas assez abrités |
+| `mesures: actif` | pour revenir à la seule pluie prévue (`false`) |
 | `foret: humidification`, `refroidissement` | l'air en forêt paraît trop sec (augmentez) ou trop humide (baissez) |
 | `pluie: capture` | les faces au vent paraissent trop (baissez) ou pas assez (augmentez) mouillées par rapport aux autres |
 | `rocher: Wmax` | le rocher sèche plus vite (augmentez) ou plus lentement (baissez) qu'en réalité |
@@ -347,6 +392,7 @@ et Apremont), puis lancez `terrain` (1 minute) et `calculer` (moins d'une minute
 | « Vent AROME à 100 m absent » | relancez `telecharger` un peu plus tard ; pour des jours plus anciens, `amorcer --jours N` |
 | « Réglages du vent modifiés » | lancez `vent`, puis `calculer` |
 | « Couche absente … f_relief.tif » | terrain d'une version précédente : refaites l'étape 4 de l'installation |
+| « Clé Météo-France refusée » | elle a expiré, ou il manque un abonnement : voir [Pluie mesurée](#pluie-mesurée). Les stations restent lues une fois par jour |
 | Prévision ancienne | lancez `telecharger`, `calculer`, puis rechargez la page |
 | Score visible mais pas le fond de carte | le Plan IGN demande une connexion internet |
 | Rien ne s'explique | `resume` montre ce que contiennent les données météo |
@@ -370,6 +416,8 @@ et Apremont), puis lancez `terrain` (1 minute) et `calculer` (moins d'une minute
 - Le couvert compte tout ce qui dépasse 3 m, bâtiments compris (Barbizon).
 - La BD Forêt V2 est plus ancienne que le LiDAR : des pixels classés « ouvert » portent des arbres.
 - Les précipitations AROME comprennent la neige : elle est traitée comme de l'eau liquide.
+- La pluie mesurée vient de stations situées jusqu'à 45 km : une averse très locale peut leur échapper. Le radar comble ce
+  manque, seulement aux heures où il a été lu.
 - La pluie poussée par le vent vient de formules établies en terrain ouvert et sur des bâtiments. La part qui
   touche vraiment un bloc (`pluie: capture`, 0,5) et le ruissellement (0,2) sont des estimations.
 - La quantité d'eau retenue (`Wmax`, 0,2 mm) et l'effet du vent sur l'évaporation (`h0`, `h1`) sont des
@@ -378,6 +426,7 @@ et Apremont), puis lancez `terrain` (1 minute) et `calculer` (moins d'une minute
 ## Données et licences
 
 - Prévisions : Météo-France, AROME (Licence Ouverte 2.0) ; historique via Open-Meteo (CC BY 4.0).
+- Pluie mesurée : Météo-France, stations et radar (Licence Ouverte 2.0).
 - Modèles comparés : ICON-D2 (Deutscher Wetterdienst) et HARMONIE-AROME (Danmarks Meteorologiske Institut), via Open-Meteo (CC BY 4.0).
 - Relief, forêt et fond de carte : IGN, Géoplateforme (Licence Ouverte 2.0).
 - Blocs : [Boolder](https://github.com/boolder-org/boolder-data) (CC BY 4.0), réduits aux 6c et plus. Photos affichées depuis leur site.

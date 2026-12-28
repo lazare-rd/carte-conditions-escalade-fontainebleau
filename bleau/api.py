@@ -1,6 +1,7 @@
 """API locale. À lancer avec `python -m bleau.cli servir` (127.0.0.1 uniquement)."""
 from __future__ import annotations
 
+import hashlib
 import re
 import subprocess
 import sys
@@ -20,10 +21,11 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import blocs, comparaison, config, coordonnees, donnees, grille, lieux, observations, rendu, simulation, terrain
 from .forcages import FACES
-from .meteo import archive, grib
+from .meteo import archive, grib, mesures, openmeteo
 from .physique import es_kpa, point_de_rosee
 
 WEB = config.RACINE / "web" / "dist"
+ORIGINES = {mesures.PREVUE: "prévue", mesures.STATIONS: "mesurée par les stations", mesures.RADAR: "mesurée par le radar et les stations"}
 
 
 class Lieu(BaseModel):
@@ -43,6 +45,10 @@ def verifier_interface(web=None):
     sources = [web.parent / "index.html", web.parent / "package-lock.json", *(web.parent / "src").glob("*")]
     if max((f.stat().st_mtime for f in sources if f.exists()), default=0) > page.stat().st_mtime:
         raise ValueError(f"Interface plus ancienne que le code : {commande}")
+
+
+class Station(BaseModel):
+    active: bool
 
 
 class Observation(BaseModel):
@@ -78,6 +84,13 @@ def _liste(a, chiffres=3):
 def _fin(journal, n=500) -> str:
     journal.seek(0)
     return journal.read().decode(errors="replace")[-n:]
+
+
+def _pluie_mesuree(serie, heures) -> list[dict]:
+    """Par heure affichée : heures mesurées sur les 48 dernières, dont par le radar."""
+    s = pd.Series(serie.pluie_source.values, index=pd.DatetimeIndex(serie.heure.values))
+    n = {c: (s >= v).rolling(48, min_periods=1).sum() for c, v in (("mesurees", mesures.STATIONS), ("radar", mesures.RADAR))}
+    return [{c: int(x[h]) for c, x in n.items()} for h in pd.DatetimeIndex(heures)]
 
 
 def creer(cfg=None, zone="pilote") -> FastAPI:
@@ -120,7 +133,7 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
         return _serie(modele, _cle_serie(modele))
 
     def _cle_serie(modele):
-        return tuple((p.name, p.stat().st_mtime_ns) for p in archive.lister(cfg, modele))
+        return (*((p.name, p.stat().st_mtime_ns) for p in archive.lister(cfg, modele)), *mesures.empreinte_fichiers(cfg))
 
     @lru_cache(2 * n_modeles)
     def _catalogue(modele, _cle, heures):
@@ -157,6 +170,17 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
             calcul["processus"] = p = None
         return {"en_cours": p is not None, "erreur": calcul["erreur"]}
 
+    def lancer(modele):
+        """Recalcule les cartes d'un modèle en arrière-plan ; /api/etat en donne l'avancement."""
+        with verrou:
+            if etat_calcul()["en_cours"]:
+                return False
+            calcul["erreur"], calcul["journal"] = None, tempfile.TemporaryFile()
+            calcul["processus"] = subprocess.Popen(
+                [sys.executable, "-m", "bleau.cli", "calculer", "--zone", zone, "--modele", modele], cwd=config.RACINE,
+                stdout=subprocess.DEVNULL, stderr=calcul["journal"])
+            return True
+
     @app.get("/api/etat")
     def etat(modele: str = archive.AROME):
         m, _ = resultat(modele)
@@ -164,10 +188,33 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
         x0, y0, x1, y1 = m["emprise"]
         lon, lat = Transformer.from_crs(m["crs"], 4326, always_xy=True).transform(
             [x0, x1, x1, x0], [y1, y1, y0, y0])
-        return {**m, "modele": modele, "version": f"{m['run']}-{m['calcule_le']}-{_cle_serie(modele)[-1][1]}",
+        donnees_lues = hashlib.sha1(repr(_cle_serie(modele)).encode()).hexdigest()[:12]
+        return {**m, "modele": modele, "version": f"{m['run']}-{m['calcule_le']}-{donnees_lues}",
                 "modeles": [{"id": i, "nom": n, "calcule": i in prets} for i, n in modeles.items()],
                 "coins": [[a, b] for a, b in zip(lon, lat)], "couches": list(catalogue(modele).values()),
+                "stations_a_jour": not cfg["mesures"]["actif"] or m.get("stations_ecartees", []) == mesures.ecartees(cfg),
                 "calcul": etat_calcul()}
+
+    @app.post("/api/calcul", status_code=202)
+    def recalculer(modele: str = archive.AROME):
+        archive.verifier_modele(cfg, modele)
+        if not lancer(modele):
+            raise HTTPException(409, "Un calcul est déjà en cours")
+        return {"modele": modele}
+
+    @app.get("/api/stations")
+    def lire_stations():
+        _, lats, _, lons = openmeteo._indices(cfg)
+        passe = pd.date_range(end=pd.Timestamp.now("UTC").tz_localize(None).floor("h"), periods=48, freq="h")
+        radar = np.isfinite(mesures.pluie_radar(cfg, passe, lats, lons)).all((1, 2))
+        return {"actif": cfg["mesures"]["actif"], "minimum": cfg["mesures"]["stations_min"], "radar_48h": int(radar.sum()),
+                "stations": mesures.resumer_stations(cfg, lats, lons)}
+
+    @app.put("/api/stations/{id_}")
+    def choisir_station(id_: str, s: Station):
+        if not mesures.activer(cfg, id_, s.active):
+            raise HTTPException(404, "Station inconnue")
+        return lire_stations()
 
     @app.get("/api/carte/{couche}/{vue}/{k}.png")
     def carte(couche: str, vue: str, k: int, ouest: float, sud: float, est: float, nord: float,
@@ -226,6 +273,8 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
                 v = donnees.valeur_meteo(champ[0], s.lat.values, s.lon.values, lat, lon)
                 if couche == "meteo_strd" and bool(s.strd_estime.sel(heure=np.datetime64(m["heures"][k], "ns"))):
                     texte = "estimé, non fourni par le modèle"
+                elif couche == "meteo_pluie":
+                    texte = ORIGINES[int(s.pluie_source.sel(heure=np.datetime64(m["heures"][k], "ns")))]
         elif couche in donnees.CHAMPS_TERRAIN:
             if dedans:
                 v = float(champ_terrain(couche, vue)[int(i), int(j)])
@@ -268,6 +317,7 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
             "modele": {"id": modele, "nom": modeles[modele]}, "lat": lat, "lon": lon, "faces": list(FACES),
             "heures": [str(h)[:19] for h in d.heure.values],
             "par_face": faces,
+            "pluie_mesuree": _pluie_mesuree(s, d.heure.values),
             "fin_pluie": [[str(toutes[i])[:19] if i >= 0 else None for i in l] for l in eau["fin"][vues]], "incertain": d.incertain.values.tolist(),
             "verglas": p.verglas.values.tolist(),
             "meteo": {"t_arome": _liste(d.arome_t), "hr_arome": _liste(100 * d.arome_ea / es_kpa(d.arome_t)),
@@ -370,12 +420,7 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
             runs = archive.lister(cfg)
             ds = grib.importer(f, cfg, archive.lire(runs[-1]).alt if runs else None)
         archive.ecrire(ds, archive.chemin_run(cfg, ds.attrs["run"], "import"))
-        with verrou:
-            if not etat_calcul()["en_cours"]:
-                calcul["erreur"], calcul["journal"] = None, tempfile.TemporaryFile()
-                calcul["processus"] = subprocess.Popen(
-                    [sys.executable, "-m", "bleau.cli", "calculer", "--zone", zone, "--modele", archive.AROME], cwd=config.RACINE,
-                    stdout=subprocess.DEVNULL, stderr=calcul["journal"])
+        lancer(archive.AROME)
         return {"run": ds.attrs["run"], "echeances": len(ds.heure), "strd": ds.attrs["strd_origine"]}
 
     def precharger():

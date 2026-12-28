@@ -52,6 +52,24 @@ def test_comparaison(cfg, monde):  # noqa: F811
     ok = df[df.motif == ""].iloc[0]
     assert ok.score_v1 == pytest.approx(float(d.score_min)) and ok.score_v0 == pytest.approx(float(d.score_v0))
     assert "NON CONCLUANT" in ob.texte(b)
+    assert not ok.mesuree and "mesure" not in b
+
+
+def test_effet_de_la_pluie_mesuree(cfg, monde, monkeypatch):  # noqa: F811
+    """La même note, avec la pluie mesurée (averse à la fin) et avec la seule pluie prévue (rien)."""
+    c, s = monde
+    averse = s.copy(deep=True)
+    averse["pluie"][-3:] = 5.0
+    averse["pluie_source"][-3:] = 1
+    monkeypatch.setattr(ob.archive, "serie", lambda *_, mesures=True, **k: averse if mesures else s)
+    lat, lon = grille.points(c, 2154)
+    fin = pd.Timestamp(s.heure.values[-1]).tz_localize("UTC").tz_convert("Europe/Paris")
+    _ajouter(cfg, lat=lat[40], lon=lon[40], heure=f"{fin:%Y-%m-%dT%H:%M}", face="dessus", etat="mouille")
+    df = ob.comparer(cfg)
+    assert df.mesuree[0] and df.sec_v1[0] == 0
+    b = ob.bilan(df)
+    assert b["mesure"]["n"] == 1 and b["mesure"]["avec"] == 0
+    assert "avec la pluie mesurée" in ob.texte(b)
 
 
 def _table(n, sec_v1, sec_v0, etat, adherence):
