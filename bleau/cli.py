@@ -58,13 +58,14 @@ def main(argv=None):
     i.add_argument("fichier")
     r = s.add_parser("resume", help="variables, unités, min/max d'un run ou de l'historique")
     r.add_argument("--run", help="fichier .nc ; par défaut le dernier run archivé")
-    r.add_argument("--modele", default=archive.AROME, help="autre modèle : nom d'un bloc de `comparaison`")
+    r.add_argument("--modele", default=archive.AROME, help="arome0025 (défaut), icond2 ou dmi")
     g = s.add_parser("terrain", help="calcule les couches de terrain (une seule fois)")
     g.add_argument("--zone", choices=("pilote", "complete"), help="par défaut : `emprise` de config.yaml")
     g.add_argument("--estimer", action="store_true", help="affiche seulement le volume à télécharger")
     g.add_argument("--confirmer", action="store_true", help="obligatoire pour la zone complète")
-    k = s.add_parser("calculer", help="cartes horaires du dernier run archivé")
+    k = s.add_parser("calculer", help="cartes horaires du dernier run archivé de chaque modèle")
     k.add_argument("--zone", choices=("pilote", "complete"), help="par défaut : `emprise` de config.yaml")
+    k.add_argument("--modele", help="un seul modèle : arome0025, icond2 ou dmi ; par défaut, tous")
     k.add_argument("--tout", action="store_true", help="ignore les états sauvegardés")
     s.add_parser("servir", help="lance l'application sur http://127.0.0.1")
     s.add_parser("evaluer", help="compare les scores V0 et V1 aux observations de terrain")
@@ -107,10 +108,22 @@ def main(argv=None):
                 print(*images(cfg, zone), sep="\n")
         elif a.cmd == "calculer":
             from . import grille
+            if a.modele:
+                archive.verifier_modele(cfg, a.modele)
+            code = 0
             with _verrou(cfg, "calcul"):
-                m = grille.calculer(cfg, zone, not a.tout)
-            print(f"Run {m['run']}Z : {len(m['heures'])} cartes horaires en {m['duree_s']} s "
-                  f"(reprise : {m['repris_de'] or 'non'})")
+                for modele, nom in archive.modeles(cfg).items():
+                    if a.modele not in (None, modele):
+                        continue
+                    try:
+                        m = grille.calculer(cfg, zone, not a.tout, modele)
+                    except (ValueError, OSError) as e:       # un modèle en panne n'empêche pas les autres
+                        print(f"Erreur, {nom} : {e}", file=sys.stderr)
+                        code = 2
+                        continue
+                    print(f"{nom}, run {m['run']}Z : {len(m['heures'])} cartes horaires en {m['duree_s']} s "
+                          f"(reprise : {m['repris_de'] or 'non'})", flush=True)
+            return code
         elif a.cmd == "servir":
             import uvicorn
 
@@ -154,8 +167,7 @@ def main(argv=None):
                 print(f"{nom:<5}{v:<9g}{e:<18}" + "".join(f"{x:>7.1f}" for x in d))
             print(f)
         elif a.cmd == "resume":
-            if a.modele not in (archive.AROME, *cfg["comparaison"]):
-                raise ValueError(f"Modèle inconnu : {a.modele}. Choix : {', '.join((archive.AROME, *cfg['comparaison']))}")
+            archive.verifier_modele(cfg, a.modele)
             runs = archive.lister(cfg, a.modele)
             if not a.run and not runs:
                 raise ValueError("Aucun run archivé")

@@ -54,7 +54,8 @@ class Observation(BaseModel):
 def page_perimee(entetes, web=None) -> bool:
     """La requête vient-elle d'une page construite dans une autre version (cache du navigateur, onglet resté ouvert) ?
 
-    Seuls les appels faits par le script d'une page sont contrôlés : ni les images, ni curl.
+    Seuls les appels faits par le script d'une page sont contrôlés, pas ceux de curl. Les images de la carte
+    sont exclues par l'appelant : MapLibre les demande lui aussi par `fetch`, sans notre en-tête.
     """
     page = (web or WEB) / "index.html"
     if entetes.get("sec-fetch-dest") != "empty" or entetes.get("x-page") == "dev" or not page.exists():
@@ -87,7 +88,7 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
         origine = req.headers.get("origin")
         if req.method != "GET" and origine and origine.split("//")[-1] != req.headers.get("host"):
             return JSONResponse({"detail": "Origine refusée"}, 403)
-        if req.url.path.startswith("/api/") and page_perimee(req.headers):
+        if req.url.path.startswith("/api/") and not req.url.path.startswith("/api/carte/") and page_perimee(req.headers):
             return JSONResponse({"detail": "Cette page est d'une ancienne version : rechargez-la avec Ctrl+Maj+R "
                                            "(Cmd+Maj+R sur Mac)."}, 409)
         r = await suite(req)
@@ -104,41 +105,45 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
     def couches():
         return terrain.charger(cfg, zone)
 
-    @lru_cache(2)
-    def _serie(_cle):
-        return grille.segment_continu(archive.serie(cfg), vent100=False)
+    modeles, n_modeles = archive.modeles(cfg), len(archive.modeles(cfg))
 
-    def serie():
-        return _serie(_cle_serie())
+    @lru_cache(2 * n_modeles)
+    def _serie(modele, _cle):
+        return grille.segment_continu(archive.serie(cfg, modele=modele), vent100=False)
 
-    def _cle_serie(modele=archive.AROME):
+    def serie(modele):
+        return _serie(modele, _cle_serie(modele))
+
+    def _cle_serie(modele):
         return tuple((p.name, p.stat().st_mtime_ns) for p in archive.lister(cfg, modele))
 
-    @lru_cache(2)
-    def _catalogue(_cle, heures):
-        return {c["id"]: c for c in (*rendu.CATALOGUE, *donnees.catalogue(serie(), heures, couches()))}
+    @lru_cache(2 * n_modeles)
+    def _catalogue(modele, _cle, heures):
+        nom = None if modele == archive.AROME else modeles[modele]
+        return {c["id"]: c for c in (*rendu.CATALOGUE, *donnees.catalogue(serie(modele), heures, couches(), nom))}
 
-    def catalogue():
-        return _catalogue(_cle_serie(), tuple(resultat()[0]["heures"]))
+    def catalogue(modele):
+        return _catalogue(modele, _cle_serie(modele), tuple(resultat(modele)[0]["heures"]))
 
     @lru_cache(4)
     def champ_terrain(couche, vue):
         return donnees.champ_terrain(couches(), couche, vue)
 
-    def decrire(couche, vue, k):
+    def decrire(couche, vue, k, modele):
         """Description d'une couche, après contrôle de la demande."""
-        d = catalogue().get(couche)
-        if d is None or vue not in [v["id"] for v in d["vues"]] or not 0 <= k < len(resultat()[0]["heures"]):
+        d = catalogue(modele).get(couche)
+        if d is None or vue not in [v["id"] for v in d["vues"]] or not 0 <= k < len(resultat(modele)[0]["heures"]):
             raise HTTPException(404, "Carte inconnue")
         return d
 
-    @lru_cache(2)
-    def _resultat(_chemin, _date):
-        return grille.dernier(cfg, zone)
+    @lru_cache(2 * n_modeles)
+    def _resultat(modele, _chemin, _date):
+        return grille.dernier(cfg, zone, modele)
 
-    def resultat():
-        d = sorted((cfg["chemins"]["donnees"] / "resultats" / zone).glob("run_*/meta.json"))
-        return _resultat(str(d[-1]), d[-1].stat().st_mtime_ns) if d else grille.dernier(cfg, zone)
+    def resultat(modele):
+        archive.verifier_modele(cfg, modele)
+        d = sorted(grille.dossier(cfg, zone, modele).glob("run_*/meta.json"))
+        return _resultat(modele, str(d[-1]), d[-1].stat().st_mtime_ns) if d else grille.dernier(cfg, zone, modele)
 
     def etat_calcul():
         p = calcul["processus"]
@@ -148,26 +153,28 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
         return {"en_cours": p is not None, "erreur": calcul["erreur"]}
 
     @app.get("/api/etat")
-    def etat():
-        m, _ = resultat()
+    def etat(modele: str = archive.AROME):
+        m, _ = resultat(modele)
+        prets = grille.calcules(cfg, zone)
         x0, y0, x1, y1 = m["emprise"]
         lon, lat = Transformer.from_crs(m["crs"], 4326, always_xy=True).transform(
             [x0, x1, x1, x0], [y1, y1, y0, y0])
-        return {**m, "version": f"{m['run']}-{m['calcule_le']}-{_cle_serie()[-1][1]}",
-                "coins": [[a, b] for a, b in zip(lon, lat)], "couches": list(catalogue().values()),
+        return {**m, "modele": modele, "version": f"{m['run']}-{m['calcule_le']}-{_cle_serie(modele)[-1][1]}",
+                "modeles": [{"id": i, "nom": n, "calcule": i in prets} for i, n in modeles.items()],
+                "coins": [[a, b] for a, b in zip(lon, lat)], "couches": list(catalogue(modele).values()),
                 "calcul": etat_calcul()}
 
     @app.get("/api/carte/{couche}/{vue}/{k}.png")
     def carte(couche: str, vue: str, k: int, ouest: float, sud: float, est: float, nord: float,
-              l: int, h: int, densite: float = 1.0):
-        m, r = resultat()
-        desc = decrire(couche, vue, k)
+              l: int, h: int, densite: float = 1.0, modele: str = archive.AROME):
+        m, r = resultat(modele)
+        desc = decrire(couche, vue, k, modele)
         if not (-180 <= ouest < est <= 180 and -85 <= sud < nord <= 85 and l > 0 and h > 0
                 and l * h <= rendu.MAX_PIXELS and 0.5 <= densite <= 4):
             raise HTTPException(422, "Cadre de carte invalide")
         cadre = ouest, sud, est, nord
         if couche in donnees.CHAMPS_METEO:
-            s = serie()
+            s = serie(modele)
             png = donnees.image_meteo(donnees.champ_meteo(s, couche, m["heures"][k]), desc, s.lat.values, s.lon.values,
                                       cadre, l, h, densite)
         elif couche in donnees.CHAMPS_TERRAIN:
@@ -187,9 +194,9 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
                              f"(zone {zone}). Choisissez un point dans le cadre de la carte.")
 
     @app.get("/api/valeur")
-    def valeur(couche: str, vue: str, k: int, lat: float, lon: float):
+    def valeur(couche: str, vue: str, k: int, lat: float, lon: float, modele: str = archive.AROME):
         """Valeur de la couche affichée et score du bloc sous le curseur ; null si rien n'est connu."""
-        desc, (m, r) = decrire(couche, vue, k), resultat()
+        (m, r), desc = resultat(modele), decrire(couche, vue, k, modele)
         x, y = Transformer.from_crs(4326, m["crs"], always_xy=True).transform(lon, lat)
         x0, _, _, y1 = m["emprise"]
         (ny, nx), i, j = m["forme"], (y1 - y) // m["resolution"], (x - x0) // m["resolution"]
@@ -201,28 +208,28 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
             if p < len(actifs) and actifs[p] == plat:
                 ici = {n: np.asarray(v[k:k + 1, ..., p:p + 1]) for n, v in r.items() if n != "actifs"}
 
-        def modele(c, v):
+        def lire(c, v):
             if ici is None:
                 return None
             return float(rendu.choisir_vue(ici, c, v, 0)[0][0]) * (rendu.VENT_MAX if c == "vent" else 1)
 
         v, texte = None, ""
         if couche in donnees.CHAMPS_METEO:
-            s = serie()
+            s = serie(modele)
             champ = donnees.champ_meteo(s, couche, m["heures"][k])
             if champ is not None:
                 v = donnees.valeur_meteo(champ[0], s.lat.values, s.lon.values, lat, lon)
                 if couche == "meteo_strd" and bool(s.strd_estime.sel(heure=np.datetime64(m["heures"][k], "ns"))):
-                    texte = "estimé, absent du GRIB"
+                    texte = "estimé, non fourni par le modèle"
         elif couche in donnees.CHAMPS_TERRAIN:
             if dedans:
                 v = float(champ_terrain(couche, vue)[int(i), int(j)])
                 if couche == "arbres_type":
                     texte = desc["categories"][int(v)]["nom"]
         else:
-            v = modele(couche, vue)
+            v = lire(couche, vue)
         return {"valeur": None if v is None or np.isnan(v) else round(v, 3), "texte": texte,
-                "score": modele("score_v1", "meilleure")}
+                "score": lire("score_v1", "meilleure")}
 
     @app.get("/api/coordonnees")
     def lire_coordonnees(q: str):
@@ -231,11 +238,12 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
         return {"lat": lat, "lon": lon}
 
     @app.get("/api/point")
-    def point(lat: float, lon: float):
+    def point(lat: float, lon: float, modele: str = archive.AROME):
         localiser(lat, lon)
-        m, _ = resultat()
-        s = serie()
-        grille.verifier_vent100(s, cfg["amorcage"]["jours"])
+        m, _ = resultat(modele)
+        s = serie(modele)
+        if modele == archive.AROME:
+            grille.verifier_vent100(s, cfg["amorcage"]["jours"])
         d = simulation.simuler_point(cfg, grille.segment_continu(s), couches(), lat, lon)
         eau, toutes = simulation.pluie_recue(d, cfg), d.heure.values       # avant de couper l'historique
         vues = np.isin(toutes, np.array(m["heures"], "datetime64[ns]"))
@@ -252,7 +260,7 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
             "sechage": "temps_sechage"}.items()}
         faces |= {f"pluie_{n}": _liste(eau[n][vues], c) for n, c in (("cumul", 3), ("poussee", 2), ("origine", 0))}
         return {
-            "lat": lat, "lon": lon, "faces": list(FACES),
+            "modele": {"id": modele, "nom": modeles[modele]}, "lat": lat, "lon": lon, "faces": list(FACES),
             "heures": [str(h)[:19] for h in d.heure.values],
             "par_face": faces,
             "fin_pluie": [[str(toutes[i])[:19] if i >= 0 else None for i in l] for l in eau["fin"][vues]], "incertain": d.incertain.values.tolist(),
@@ -274,21 +282,24 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
             **{n: cfg["score"][n] for n in ("marge_rosee", "rosee_sec", "rosee_motif")},
         }
 
-    @lru_cache(8)
-    def _serie_autre(modele, _cle, heures):
-        return comparaison.serie(cfg, modele, pd.DatetimeIndex(heures))
-
     @app.get("/api/comparaison")
-    def comparer(lat: float, lon: float):
-        """Le point avec chaque autre modèle, aux heures de la carte. Séparé de /api/point, qui reste rapide."""
+    def comparer(lat: float, lon: float, modele: str = archive.AROME):
+        """Le point avec chaque autre modèle, aux heures de la carte. Séparé de /api/point, qui reste rapide.
+
+        Le modèle affiché garde sa place dans la liste, sans valeurs : /api/point les donne déjà.
+        """
         localiser(lat, lon)
-        heures, r = resultat()[0]["heures"], []
-        for id_, m in cfg["comparaison"].items():
-            d = {"id": id_, "nom": m["nom"]}
+        heures, r = resultat(modele)[0]["heures"], []
+        for id_, nom in modeles.items():
+            d = {"id": id_, "nom": nom, "affiche": id_ == modele, "motif": None}
+            if id_ == modele:
+                r.append(d)
+                continue
             try:
-                s, run = _serie_autre(id_, _cle_serie(id_), tuple(heures))
+                s = comparaison.preparer(serie(id_), pd.DatetimeIndex(heures))
+                run = archive.lister(cfg, id_)[-1].stem.split("_")[1]
                 v = comparaison.simuler(cfg, s, couches(), lat, lon, pd.DatetimeIndex(heures))
-                d |= {"motif": None, "run": pd.Timestamp(run).isoformat(), "couvert": v.pop("couvert").tolist(),
+                d |= {"run": pd.Timestamp(run).isoformat(), "couvert": v.pop("couvert").tolist(),
                       **{n: _liste(a) for n, a in v.items()}}
             except ValueError as e:                  # un modèle absent n'empêche pas de lire les autres
                 d["motif"] = str(e)
@@ -328,11 +339,20 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
             if not etat_calcul()["en_cours"]:
                 calcul["erreur"], calcul["journal"] = None, tempfile.TemporaryFile()
                 calcul["processus"] = subprocess.Popen(
-                    [sys.executable, "-m", "bleau.cli", "calculer", "--zone", zone], cwd=config.RACINE,
+                    [sys.executable, "-m", "bleau.cli", "calculer", "--zone", zone, "--modele", archive.AROME], cwd=config.RACINE,
                     stdout=subprocess.DEVNULL, stderr=calcul["journal"])
         return {"run": ds.attrs["run"], "echeances": len(ds.heure), "strd": ds.attrs["strd_origine"]}
 
-    app.state.precharger = catalogue                 # lit météo et terrain, gardés ensuite en mémoire
+    def precharger():
+        """Lit météo et terrain, gardés ensuite en mémoire : le premier changement de modèle est alors rapide."""
+        catalogue(archive.AROME)
+        for modele in modeles:
+            try:
+                serie(modele)
+            except ValueError:                       # pas encore archivé : dit sur la fiche
+                pass
+
+    app.state.precharger = precharger
 
     if WEB.exists():
         app.mount("/", StaticFiles(directory=WEB, html=True))

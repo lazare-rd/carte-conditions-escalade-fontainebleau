@@ -7,7 +7,7 @@ import { afficher, NOMS, type Choix } from "./panneau";
 
 maplibregl.setWorkerUrl(urlWorker);
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const couche = $<HTMLSelectElement>("couche"), vue = $<HTMLSelectElement>("vue");
+const modele = $<HTMLSelectElement>("modele"), couche = $<HTMLSelectElement>("couche"), vue = $<HTMLSelectElement>("vue");
 const curseur = $<HTMLInputElement>("curseur"), opacite = $<HTMLInputElement>("opacite");
 const panneau = $("panneau"), erreur = $("erreur");
 
@@ -43,7 +43,7 @@ function imageVisible(k: number) {
   const dx = (b.getEast() - b.getWest()) * marge, dy = (b.getNorth() - b.getSouth()) * marge;
   const [o, e, s, n] = [b.getWest() - dx, b.getEast() + dx, b.getSouth() - dy, b.getNorth() + dy];
   const f = 1 + 2 * marge, d = Math.min(devicePixelRatio || 1, 2, Math.sqrt(11e6 / (w * h * f * f)));
-  const q = new URLSearchParams({ v: etat.version, ouest: o.toFixed(6), sud: s.toFixed(6), est: e.toFixed(6), nord: n.toFixed(6),
+  const q = new URLSearchParams({ modele: etat.modele, v: etat.version, ouest: o.toFixed(6), sud: s.toFixed(6), est: e.toFixed(6), nord: n.toFixed(6),
     l: String(Math.round(w * f * d)), h: String(Math.round(h * f * d)), densite: d.toFixed(2) });
   return {
     url: `/api/carte/${couche.value}/${vue.value}/${k}.png?${q}`,
@@ -127,7 +127,7 @@ function lire(delai = 80) {
   if (!ou || !etat) return;
   minuterie = window.setTimeout(async () => {
     const c = decrite();
-    const q = new URLSearchParams({ couche: c.id, vue: vue.value, k: curseur.value, lat: String(ou!.lat), lon: String(ou!.lng) });
+    const q = new URLSearchParams({ modele: etat.modele, couche: c.id, vue: vue.value, k: curseur.value, lat: String(ou!.lat), lon: String(ou!.lng) });
     try {
       const r = await appel<{ valeur: N; texte: string; score: N }>(`/api/valeur?${q}`);
       if (moi !== lecture) return;
@@ -171,7 +171,7 @@ async function placer(lat: number, lon: number) {
   repere.setLngLat([lon, lat]).addTo(carte);
   document.body.classList.add("attente");
   try {
-    const point = await appel<Point>(`/api/point?lat=${lat}&lon=${lon}`);
+    const point = await appel<Point>(`/api/point?modele=${etat.modele}&lat=${lat}&lon=${lon}`);
     if (moi !== demande) return;                       // un autre point a été demandé entre-temps
     const k = Math.max(0, point.heures.indexOf(etat.heures[Number(curseur.value)].slice(0, 19)));
     const f = etat.faces.indexOf(vue.value);
@@ -190,34 +190,63 @@ async function placer(lat: number, lon: number) {
 
 /** Les autres modèles arrivent après la fiche, sans la retarder ni l'empêcher de s'ouvrir. */
 async function comparer(lat: number, lon: number, moi: number) {
-  const r = await appel<Comparaison>(`/api/comparaison?lat=${lat}&lon=${lon}`).catch((e: Error) => e.message);
+  const r = await appel<Comparaison>(`/api/comparaison?modele=${choix!.point.modele.id}&lat=${lat}&lon=${lon}`).catch((e: Error) => e.message);
   if (moi !== demande || !choix) return;
   choix.comparaison = r;
   dessinerPanneau();
 }
 
-function preparerTemps() {
+/** Garde l'heure affichée si la nouvelle prévision la contient, sinon va à la plus proche ; au départ, maintenant. */
+function preparerTemps(voulue = Date.now()) {
   const n = etat.heures.length;
   curseur.max = String(n - 1);
-  const maintenant = Date.now();
   const proche = etat.heures.reduce((a, h, k) =>
-    Math.abs(Date.parse(h + "Z") - maintenant) < Math.abs(Date.parse(etat.heures[a] + "Z") - maintenant) ? k : a, 0);
+    Math.abs(Date.parse(h + "Z") - voulue) < Math.abs(Date.parse(etat.heures[a] + "Z") - voulue) ? k : a, 0);
   curseur.value = String(proche);
   $("jours").innerHTML = etat.heures.map((h, k) => ({ h, k })).filter(({ h }) => Number.parseInt(heureSeule(h)) === 0)
     .map(({ h, k }) => `<span style="left:${(100 * k) / (n - 1)}%">${jour(h)}</span>`).join("");
   const run = heureLongue(etat.run);
-  $("run").textContent = `Run AROME du ${run} (heure de Paris). ` + (etat.strd_estime_h
+  $("run").textContent = `Run ${etat.modeles.find((m) => m.id === etat.modele)!.nom} du ${run} (heure de Paris). ` + (etat.strd_estime_h
     ? `Infrarouge estimé, et non fourni par le modèle, sur ${etat.strd_estime_h} h de l'historique.` : "Infrarouge fourni par le modèle.");
 }
 
-async function charger() {
-  etat = await appel<Etat>("/api/etat");
-  preparerTemps();
+function preparerModeles() {
+  modele.replaceChildren(...etat.modeles.map((m) => {
+    const o = new Option(m.calcule ? m.nom : `${m.nom} (cartes non calculées)`, m.id);
+    o.disabled = !m.calcule;
+    return o;
+  }));
+  modele.value = etat.modele;
+}
+
+let chargement = 0;
+
+async function charger(id?: string) {
+  const moi = ++chargement;
+  const nouveau = await appel<Etat>("/api/etat" + (id ? `?modele=${id}` : ""));
+  if (moi !== chargement) return;                      // un autre modèle a été choisi entre-temps
+  const heure = etat && id ? Date.parse(etat.heures[Number(curseur.value)] + "Z") : undefined;
+  etat = nouveau;
+  preparerModeles();
+  preparerTemps(heure);
   preparerCouches();
   dessinerLegende();
   dessinerCarte();
 }
 
+modele.addEventListener("change", async () => {
+  erreur.textContent = "";
+  document.body.classList.add("attente");
+  try {
+    await charger(modele.value);
+    if (repere) { const { lat, lng } = repere.getLngLat(); await placer(lat, lng); }
+  } catch (e) {
+    modele.value = etat.modele;                        // la carte affichée n'a pas changé
+    erreur.textContent = (e as Error).message;
+  } finally {
+    document.body.classList.remove("attente");
+  }
+});
 couche.addEventListener("change", () => { preparerVues(); dessinerLegende(); dessinerCarte(); });
 vue.addEventListener("change", () => {
   vueChoisie[surFaces(decrite()) ? "faces" : "directions"] = vue.value;

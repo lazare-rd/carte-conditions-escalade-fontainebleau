@@ -1,6 +1,6 @@
 """Simulation de toute une zone : cartes horaires et reprise à partir des états journaliers.
 
-Résultats dans donnees/resultats/<zone>/<run>/ : tableaux .npy (heure, face, pixel actif) et meta.json.
+Résultats dans donnees/resultats/<zone>/<run>/ (AROME) ou <zone>/<modèle>/<run>/ : tableaux .npy (heure, face, pixel actif) et meta.json.
 `actifs.npy` donne la position de chaque pixel actif dans la grille à plat (ligne par ligne).
 """
 from __future__ import annotations
@@ -26,6 +26,14 @@ log = logging.getLogger("bleau")
 ECHELLE_SCORE, ECHELLE_VENT = 200, 20            # uint8 : score * 200, vent * 20 (m/s)
 SCORE = 3                                        # à augmenter si la formule du score change
 VERSION = 5                                      # à augmenter si le modèle change
+
+
+PASSE_MIN = pd.Timedelta("72h")                  # météo exigée avant l'affichage : sinon l'état de départ pèse trop
+
+
+def dossier(cfg, zone, modele=archive.AROME):
+    base = cfg["chemins"]["donnees"] / "resultats" / zone
+    return base if modele == archive.AROME else base / modele
 
 
 def points(couches, crs):
@@ -110,22 +118,28 @@ def _reprise(dossier, cle, jours, limite):
     return None, None
 
 
-def calculer(cfg, zone="pilote", reprendre=True) -> dict:
-    """Calcule les cartes du dernier run archivé. Retourne les métadonnées du résultat."""
+def calculer(cfg, zone="pilote", reprendre=True, modele=archive.AROME) -> dict:
+    """Calcule les cartes du dernier run archivé d'un modèle. Retourne les métadonnées du résultat."""
     t0, g = time.time(), cfg["grille"]
     couches = terrain.charger(cfg, zone)
-    run = max(pd.Timestamp(archive.lire(p).attrs["run"]) for p in archive.lister(cfg)[-3:])
-    serie = archive.serie(cfg)
-    verifier_vent100(serie, cfg["amorcage"]["jours"])
+    runs = archive.lister(cfg, modele)
+    if not runs:
+        raise ValueError("Aucun run archivé : lancez d'abord `amorcer` ou `telecharger`")
+    run = max(pd.Timestamp(archive.lire(p).attrs["run"]) for p in runs[-3:])
+    serie = archive.serie(cfg, modele=modele)
+    if modele == archive.AROME:                    # les autres ne sont archivés qu'avec leur vent à 100 m
+        verifier_vent100(serie, cfg["amorcage"]["jours"])
     serie = segment_continu(serie)
     heures = pd.DatetimeIndex(serie.heure.values)
+    if modele != archive.AROME and heures[0] > run - pd.Timedelta(hours=g["heures_passees"]) - PASSE_MIN:
+        raise ValueError("Moins de 72 h de météo archivée avant la période affichée : lancez `amorcer`")
     p, s = rocher.parametres(cfg), rocher.parametres_score(cfg)
     n_pas = round(3600 / cfg["rocher"]["pas_s"])
     ny, nx = couches["altitude"].shape
     idx = actifs(couches, cfg)
     n = len(idx)
     lat, lon = (a[idx] for a in points(couches, cfg["terrain"]["crs"]))
-    base = cfg["chemins"]["donnees"] / "resultats" / zone
+    base = dossier(cfg, zone, modele)
     base.mkdir(parents=True, exist_ok=True)
 
     cle = _empreinte([VERSION, *(cfg[k] for k in ("soleil", "foret", "vent", "pluie", "rocher"))],
@@ -163,7 +177,7 @@ def calculer(cfg, zone="pilote", reprendre=True) -> dict:
 
     for a in res.values():
         a.flush()
-    infos = {"zone": zone, "formule_score": SCORE, "run": run.isoformat(), "heures": [h.isoformat() for h in sortie],
+    infos = {"zone": zone, "modele": modele, "formule_score": SCORE, "run": run.isoformat(), "heures": [h.isoformat() for h in sortie],
              "faces": list(fo.FACES), "emprise": couches["emprise"], "crs": cfg["terrain"]["crs"],
              "resolution": cfg["terrain"]["resolution"], "forme": [ny, nx], "debut_simulation": heures[0].isoformat(),
              "repris_de": meta["heure"] if meta else None,
@@ -241,12 +255,22 @@ def _bloc(cfg, serie, heures, couches, lat, lon, b, idx, k0, ks, d_etat, res, et
         k = fin
 
 
-def dernier(cfg, zone="pilote"):
+def calcules(cfg, zone) -> list[str]:
+    """Modèles qui ont des cartes lisibles par cette version."""
+    r = []
+    for modele in archive.modeles(cfg):
+        d = sorted(dossier(cfg, zone, modele).glob("run_*/meta.json"))
+        if d and json.loads(d[-1].read_text()).get("formule_score") == SCORE:
+            r.append(modele)
+    return r
+
+
+def dernier(cfg, zone="pilote", modele=archive.AROME):
     """(métadonnées, {nom: tableau en lecture}) du calcul le plus récent."""
-    base = cfg["chemins"]["donnees"] / "resultats" / zone
+    base = dossier(cfg, zone, modele)
     d = sorted(base.glob("run_*"))
     if not d:
-        raise ValueError(f"Aucune carte calculée pour la zone {zone} : lancez `python -m bleau.cli calculer`")
+        raise ValueError(f"Aucune carte {archive.modeles(cfg)[modele]} calculée pour la zone {zone} : lancez `python -m bleau.cli calculer`")
     meta = json.loads((d[-1] / "meta.json").read_text())
     if meta.get("formule_score") != SCORE:
         raise ValueError("Cartes calculées par une version précédente : relancez `python -m bleau.cli calculer`")

@@ -64,11 +64,10 @@ interface Ligne { nom: string; couvert: boolean; motif: string | null; score: N;
 
 function lignes(p: Point, c: Comparaison, k: number, f: number): Ligne[] {
   const q = p.par_face, i = c.heures.indexOf(p.heures[k]);
-  return [
-    { nom: "AROME (carte)", couvert: true, motif: null, score: q.score[k][f], sechage: q.sechage[k][f], pluie: q.pluie_cumul[k][f] },
-    ...c.modeles.map((m) => ({ nom: m.nom, couvert: !m.motif && i >= 0 && m.couvert![i], motif: m.motif,
-      score: m.score?.[i]?.[f] ?? null, sechage: m.sechage?.[i]?.[f] ?? null, pluie: m.pluie_cumul?.[i]?.[f] ?? null })),
-  ];
+  return c.modeles.map((m) => m.affiche
+    ? { nom: `${m.nom} (carte)`, couvert: true, motif: null, score: q.score[k][f], sechage: q.sechage[k][f], pluie: q.pluie_cumul[k][f] }
+    : { nom: m.nom, couvert: !m.motif && i >= 0 && m.couvert![i], motif: m.motif,
+      score: m.score?.[i]?.[f] ?? null, sechage: m.sechage?.[i]?.[f] ?? null, pluie: m.pluie_cumul?.[i]?.[f] ?? null });
 }
 
 function accord(l: Ligne[]): string {
@@ -96,13 +95,13 @@ export interface Choix { point: Point; k: number; face: number; version: string;
 
 export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>) => void,
   fermer: () => void, noter: () => void) {
-  const { point: p, k, face: f } = c, q = p.par_face, v = p.vent, t = p.terrain;
+  const { point: p, k, face: f } = c, q = p.par_face, v = p.vent, t = p.terrain, nom = echapper(p.modele.nom);
   const hauteur = el.scrollTop, larg = Math.max(280, el.clientWidth - 34);
   const facteur = (nom: string, x: N, aide: string) =>
     `<tr><td>${nom}<small>${aide}</small></td><td>× ${nb(x, 2)}</td></tr>`;
   el.innerHTML = `
     <header><h2>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}</h2><button class="fermer" aria-label="Fermer">✕</button></header>
-    <p class="sous-titre">${heureLongue(p.heures[k])}</p>
+    <p class="sous-titre">${heureLongue(p.heures[k])}, selon ${nom}</p>
     <table class="faces"><thead><tr><th>Face</th><th>Score</th><th>État</th><th>Séchage restant</th></tr></thead><tbody>
       ${p.faces.map((n, i) => `<tr data-face="${i}" class="${i === f ? "active" : ""}">
         <td><button aria-pressed="${i === f}">${NOMS[n]}</button></td>
@@ -113,14 +112,14 @@ export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>)
     <p class="eau">${eauRecue(p, k, f)}</p>
     <p class="v0">Score simple sans terrain (V0) : ${nb(p.score_v0[k], 2)}</p>
     <button class="noter">Noter ce que j'ai vu ici</button>
-    <h3>Selon le modèle météo</h3>
+    <h3>Comparaison des modèles</h3>
     ${autresModeles(p, c.comparaison, k, f)}
     <div id="graphes-modeles"></div>
-    <h3>Détail avec AROME</h3>
+    <h3>Détail avec ${nom}</h3>
     <div id="graphes-score"></div>
     <h3>Pourquoi ce vent</h3>
     <table class="vent"><tbody>
-      <tr><td>Vent AROME à 100 m<small>vient ${de(v.origine[k])}</small></td><td>${nb(v.arome[k])} m/s</td></tr>
+      <tr><td>Vent ${nom} à 100 m<small>vient ${de(v.origine[k])}</small></td><td>${nb(v.arome[k])} m/s</td></tr>
       ${facteur("Relief", v.f_relief[k], relief(v.f_relief[k], v.origine[k], v.origine_locale[k]))}
       ${facteur("Arbres et hauteur", v.f_couvert[k], "de 100 m au niveau du bloc ; 0,48 en terrain ouvert")}
       ${facteur(`Face ${NOMS[p.faces[f]].toLowerCase()}`, q.f_face[k][f], "au vent 1, de côté 0,8, sous le vent 0,5")}
@@ -129,7 +128,7 @@ export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>)
     <div id="graphes-vent"></div>
     <h3>Météo et terrain</h3>
     <dl>
-      <dt>Air AROME</dt><dd>${nb(p.meteo.t_arome[k])} °C, ${nb(p.meteo.hr_arome[k], 0)} % d'humidité</dd>
+      <dt>Air ${nom}</dt><dd>${nb(p.meteo.t_arome[k])} °C, ${nb(p.meteo.hr_arome[k], 0)} % d'humidité</dd>
       <dt>Air sur place</dt><dd>${nb(p.meteo.t[k])} °C, ${nb(p.meteo.hr[k], 0)} % d'humidité, rosée à ${nb(p.meteo.rosee[k])} °C ; effet de la forêt : ${pc(p.meteo.f_foret[k])}</dd>
       <dt>Pluie de l'heure</dt><dd>${nb(p.meteo.pluie[k])} mm, dont ${nb(p.meteo.pluie_sol[k])} mm sous les arbres</dd>
       <dt>Soleil</dt><dd>${(p.meteo.ssrd[k] ?? 0) < 1 ? "nuit" : `${nb(p.meteo.ssrd[k], 0)} W/m² à découvert, ${nb(q.soleil[k][f], 0)} W/m² sur la face ;
@@ -153,11 +152,12 @@ export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>)
     el.querySelector(id)!.append(graphe({ titre, unite, series, heures: p.heures, choisie: k, choisir: (i) => changer({ k: i }), ...o }, larg));
   const comp = c.comparaison;
   if (comp && typeof comp !== "string") {
-    const autres = comp.modeles.filter((m) => !m.motif), i = p.heures.map((h) => comp.heures.indexOf(h));
-    const parModele = (arome: N[], v: (m: AutreModele, j: number) => N): Serie[] => [
-      { nom: "AROME", couleur: TEINTES[0], valeurs: arome, epais: true },
-      ...autres.map((m, n) => ({ nom: m.nom, couleur: TEINTES[n + 1], valeurs: i.map((j) => (j < 0 ? null : v(m, j))) }))];
-    if (autres.length) {
+    const i = p.heures.map((h) => comp.heures.indexOf(h));
+    // Une couleur par modèle, la même quel que soit celui de la carte ; ce dernier est en trait épais.
+    const parModele = (carte: N[], v: (m: AutreModele, j: number) => N): Serie[] => comp.modeles.map((m, n) => ({
+      nom: m.nom, couleur: TEINTES[n % TEINTES.length], epais: m.affiche,
+      valeurs: m.affiche ? carte : i.map((j) => (m.motif || j < 0 ? null : v(m, j))) })).filter((_, n) => !comp.modeles[n].motif);
+    if (comp.modeles.some((m) => !m.affiche && !m.motif)) {
       ajouter("#graphes-modeles", `Score par modèle, face ${nomFace}`, "0 à 1", parModele(col("score"), (m, j) => m.score![j][f]), { min: 0, max: 1, decimales: 2 });
       ajouter("#graphes-modeles", "Pluie à découvert par modèle", "mm/h", parModele(p.meteo.pluie, (m, j) => m.pluie![j]), { min: 0 });
     }
@@ -172,7 +172,7 @@ export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>)
   ajouter("#graphes-score", "Température de surface par face", "°C", [
     ...parFace("Ts"), { nom: "Point de rosée", couleur: "#191919", valeurs: p.meteo.rosee, tirets: true }]);
   ajouter("#graphes-vent", `Vent, face ${nomFace}`, "m/s", [
-    { nom: "AROME à 100 m", couleur: "#666666", valeurs: v.arome, tirets: true },
+    { nom: `${p.modele.nom} à 100 m`, couleur: "#666666", valeurs: v.arome, tirets: true },
     { nom: "Sur la face", couleur: TEINTES[0], valeurs: col("vent") }], { min: 0 });
   ajouter("#graphes-meteo", "Pluie à découvert", "mm/h", [{ nom: "Pluie", couleur: TEINTES[0], valeurs: p.meteo.pluie }], { min: 0 });
   ajouter("#graphes-meteo", `Soleil, face ${nomFace}`, "W/m²", [

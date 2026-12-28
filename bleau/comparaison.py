@@ -9,25 +9,20 @@ import numpy as np
 import pandas as pd
 
 from . import grille, simulation
-from .meteo import archive
 
 PASSE = pd.Timedelta("16D")                      # au plus, avant la première heure affichée
-PASSE_MIN = pd.Timedelta("72h")                  # au moins : sinon l'état de départ pèse trop
+PASSE_MIN = grille.PASSE_MIN
 
 
-def serie(cfg, modele, heures):
-    """(série continue du modèle, dernier run). ValueError, avec un motif lisible, si elle ne suffit pas."""
-    runs = archive.lister(cfg, modele)
-    if not runs:
-        raise ValueError("aucun run archivé, lancez `telecharger`")
-    s = archive.serie(cfg, debut=heures[0] - PASSE, modele=modele)
-    # Un vent absent coupe la série : le passé serait trop court ou la fin manquerait, ce que l'on vérifie ici.
-    s = grille.segment_continu(s)
+def preparer(s, heures):
+    """Partie utile de la série d'un modèle. ValueError, avec un motif lisible, si elle ne suffit pas."""
+    s = s.sel(heure=slice(heures[0] - PASSE, None))
+    if len(s.heure) < 2 or pd.Timestamp(s.heure.values[-1]) <= heures[0]:
+        raise ValueError("prévision trop ancienne, lancez `telecharger`")
+    s = grille.segment_continu(s)                    # s'arrête aussi aux heures sans vent à 100 m
     if pd.Timestamp(s.heure.values[0]) > heures[0] - PASSE_MIN:
         raise ValueError("moins de 72 h de météo archivée avant la période affichée, lancez `amorcer`")
-    if pd.Timestamp(s.heure.values[-1]) <= heures[0]:
-        raise ValueError("prévision trop ancienne, lancez `telecharger`")
-    return s, runs[-1].stem.split("_")[1]
+    return s
 
 
 def simuler(cfg, s, couches, lat, lon, heures) -> dict:

@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from bleau import api, comparaison, grille
 from bleau.meteo import archive, modeles, openmeteo
 
+from .test_forcages import _serie
 from .test_grille import monde  # noqa: F401
 
 RUN = pd.Timestamp("2026-02-10T00")
@@ -101,11 +102,18 @@ def test_archives_separees_et_panne_isolee(cfg, monkeypatch):
 
 def _archiver(cfg, monkeypatch, **autres):
     """`monde` remplace l'archive par une seule série : on y ajoute celles des autres modèles."""
-    arome, lister = archive.serie(cfg), archive.lister
-    monkeypatch.setattr(archive, "lister", lambda c, m=archive.AROME: lister(c) if m == archive.AROME else [
-        x for x in (cfg["chemins"]["donnees"] / f"{m}_20260212T06_openmeteo.nc",) if m in autres])
-    monkeypatch.setattr(archive, "serie", lambda c, debut=None, fin=None, modele=archive.AROME:
-                        arome if modele == archive.AROME else autres[modele])
+    series, d = {archive.AROME: archive.serie(cfg), **autres}, cfg["chemins"]["donnees"]
+    d.mkdir(parents=True, exist_ok=True)
+    for m in series:
+        (d / f"{m}_20260212T06_openmeteo.nc").touch()
+
+    def serie(c, debut=None, fin=None, modele=archive.AROME):
+        if modele not in series:
+            raise ValueError("Aucun run archivé")
+        return series[modele]
+
+    monkeypatch.setattr(archive, "lister", lambda c, m=archive.AROME: [d / f"{m}_20260212T06_openmeteo.nc"] if m in series else [])
+    monkeypatch.setattr(archive, "serie", serie)
 
 
 def test_comparaison(cfg, monde, monkeypatch, tmp_path):  # noqa: F811
@@ -115,29 +123,68 @@ def test_comparaison(cfg, monde, monkeypatch, tmp_path):  # noqa: F811
     m, _ = grille.dernier(cfg)
     heures = pd.DatetimeIndex(m["heures"])
     identique = s.isel(heure=slice(0, -10))                       # même météo, prévision plus courte
-    (cfg["chemins"]["donnees"] / "icond2_20260212T06_openmeteo.nc").touch()
     _archiver(cfg, monkeypatch, icond2=identique)
     monkeypatch.setattr(comparaison, "PASSE_MIN", pd.Timedelta(0))
     lat, lon = grille.points(couches, 2154)
     cl, q = TestClient(api.creer(cfg)), {"lat": lat[40], "lon": lon[40]}
     p, r = cl.get("/api/point", params=q).json(), cl.get("/api/comparaison", params=q)
     assert r.status_code == 200
-    icon, dmi = r.json()["modeles"]
+    arome, icon, dmi = r.json()["modeles"]
+    assert arome == {"id": "arome0025", "nom": "AROME", "affiche": True, "motif": None}
     assert r.json()["heures"] == p["heures"] == [str(h)[:19].replace(" ", "T") for h in heures]
     n = sum(icon["couvert"])
     assert n == len(heures) - 10 and icon["run"] == "2026-02-12T06:00:00"
     assert icon["score"][:n] == p["par_face"]["score"][:n]         # même météo, même résultat
     assert icon["pluie"][:n] == p["meteo"]["pluie"][:n]
     assert icon["score"][n:] == [[None] * 5] * 10
-    assert "aucun run" in dmi["motif"] and "score" not in dmi
+    assert "Aucun run" in dmi["motif"] and "score" not in dmi
     monkeypatch.setattr(comparaison, "PASSE_MIN", pd.Timedelta("9D"))
     with pytest.raises(ValueError, match="moins de 72 h"):
-        comparaison.serie(cfg, "icond2", heures)
+        comparaison.preparer(s, heures)
     assert cl.get("/api/comparaison", params={"lat": 43.6, "lon": 1.44}).status_code == 422
 
 
-def test_prevision_trop_ancienne(cfg, monde, monkeypatch):  # noqa: F811
-    _archiver(cfg, monkeypatch, icond2=monde[1])
-    fin = pd.Timestamp(monde[1].heure.values[-1])
+def test_prevision_trop_ancienne():
+    s = _serie(96)
+    fin = pd.Timestamp(s.heure.values[-1])
     with pytest.raises(ValueError, match="trop ancienne"):
-        comparaison.serie(cfg, "icond2", pd.date_range(fin + pd.Timedelta("1h"), periods=3, freq="h"))
+        comparaison.preparer(s, pd.date_range(fin + pd.Timedelta("1h"), periods=3, freq="h"))
+
+
+def test_cartes_par_modele(cfg, monde, monkeypatch):  # noqa: F811
+    couches, s = monde
+    cfg["grille"]["heures_passees"] = 6
+    pluvieux = s.copy(deep=True)
+    pluvieux["pluie"][1:] = 1.0
+    _archiver(cfg, monkeypatch, icond2=pluvieux)
+    with pytest.raises(ValueError, match="Moins de 72 h"):
+        grille.calculer(cfg, modele="icond2")
+    monkeypatch.setattr(grille, "PASSE_MIN", pd.Timedelta(0))
+    grille.calculer(cfg)
+    grille.calculer(cfg, modele="icond2")
+    assert grille.calcules(cfg, "pilote") == ["arome0025", "icond2"]
+    with pytest.raises(ValueError, match="Aucun run"):
+        grille.calculer(cfg, modele="dmi")
+
+    lat, lon = grille.points(couches, 2154)
+    cl, q = TestClient(api.creer(cfg)), {"lat": lat[40], "lon": lon[40]}
+    a, i = cl.get("/api/etat").json(), cl.get("/api/etat", params={"modele": "icond2"}).json()
+    assert [m["calcule"] for m in a["modeles"]] == [True, True, False] and (a["modele"], i["modele"]) == ("arome0025", "icond2")
+    assert "Météo ICON-D2" in {c["groupe"] for c in i["couches"]}
+    assert not any("maille AROME" in c["note"] or "Vent AROME" in c["note"] for c in i["couches"])
+    k = len(i["heures"]) - 1
+    val = lambda **p: cl.get("/api/valeur", params={"couche": "meteo_pluie", "vue": "unique", "k": k, **q, **p}).json()
+    assert val()["valeur"] == 0 and val(modele="icond2")["valeur"] == 1
+    assert val(modele="icond2")["score"] == 0
+    cadre = {"ouest": 2.57, "sud": 48.44, "est": 2.60, "nord": 48.46, "l": 90, "h": 60}
+    carte = lambda m: cl.get(f"/api/carte/meteo_pluie/unique/{k}.png", params={**cadre, "modele": m}).content
+    assert carte("arome0025") != carte("icond2")
+    # La fiche suit le modèle choisi, et la comparaison remet AROME parmi les autres.
+    p = cl.get("/api/point", params={**q, "modele": "icond2"}).json()
+    assert p["modele"]["nom"] == "ICON-D2" and p["meteo"]["pluie"][k] == 1
+    monkeypatch.setattr(comparaison, "PASSE_MIN", pd.Timedelta(0))
+    c = cl.get("/api/comparaison", params={**q, "modele": "icond2"}).json()["modeles"]
+    assert [m["affiche"] for m in c] == [False, True, False] and c[0]["pluie"][k] == 0
+    r = cl.get("/api/etat", params={"modele": "dmi"})
+    assert r.status_code == 422 and "HARMONIE DMI" in r.json()["detail"]
+    assert "inconnu" in cl.get("/api/etat", params={"modele": "../x"}).json()["detail"]

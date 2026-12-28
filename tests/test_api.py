@@ -208,3 +208,5 @@ def test_page_d_une_autre_version(cfg, monkeypatch, tmp_path):
         assert r.status_code == 409 and "ancienne version" in r.json()["detail"]
     for bon in ({**fetch, "x-page": "index-Neuf.js"}, {**fetch, "x-page": "dev"}, {}):
         assert lire(**bon).status_code == 200
+    # MapLibre demande les images par fetch, sans l'en-tête : elles ne doivent pas être refusées.
+    assert cl.get("/api/carte/score_v1/sud/0.png", params=CADRE, headers=fetch).status_code != 409

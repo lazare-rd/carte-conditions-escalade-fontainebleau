@@ -35,7 +35,7 @@ amorcage:
   grille_lon0: -12.0
   grille_pas: 0.025
 
-# Modèles comparés à AROME sur la fiche d'un point ; la carte reste celle d'AROME. Copies d'Open-Meteo,
+# Modèles proposés en plus d'AROME, sur la carte et sur la fiche d'un point. Copies d'Open-Meteo,
 # ramenées à la grille ci-dessus. Pour en retirer un, supprimez son bloc.
 comparaison:
   icond2:                # sans « _ » : ce nom sert dans celui des fichiers

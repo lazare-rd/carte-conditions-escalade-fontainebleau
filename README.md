@@ -73,7 +73,8 @@ conservé sur le disque.
 .venv/bin/python -m bleau.cli telecharger
 ```
 
-**2. Calculer les cartes** : environ 10 minutes la première fois, puis 2 à 3 minutes.
+**2. Calculer les cartes**, pour les trois modèles météo : pour chacun, environ 10 minutes la première fois, puis 2 à 3
+minutes. Pour aller plus vite, ajoutez `--modele arome0025` (ou `icond2`, `dmi`) : un seul modèle est mis à jour.
 
 ```bash
 .venv/bin/python -m bleau.cli calculer
@@ -100,6 +101,10 @@ couvre environ 2 jours.
 ## Lire la carte
 
 La barre du bas change l'heure affichée (heure de Paris), des 24 h précédant la prévision jusqu'à sa fin.
+
+**Modèle météo** : AROME, ICON-D2 ou HARMONIE DMI. Le choix vaut pour tout ce qui suit : score, vent, couches météo,
+heures disponibles et fiche d'un point. L'heure affichée est gardée si la nouvelle prévision la contient. Un modèle
+grisé n'a pas encore de cartes : lancez `calculer`.
 
 **Couche**
 - **Score du bloc (V1) :** le modèle complet, avec terrain, soleil, vent local et séchage de chaque face.
@@ -131,11 +136,11 @@ Le menu « Couche » affiche aussi ce que lit le modèle :
 
 | Groupe | Couches |
 |---|---|
-| Météo AROME (GRIB) | température, humidité, vent à 10 m et à 100 m, pluie, rayonnement solaire, infrarouge du ciel |
+| Météo (modèle choisi) | température, humidité, vent à 10 m et à 100 m, pluie, rayonnement solaire, infrarouge du ciel |
 | Arbres (IGN) | type de forêt, couvert à 20 m, couvert à 100 m par direction, vent restant sous les arbres en été et en hiver |
 | Relief (IGN) | altitude, hauteur de l'horizon par direction, effet du relief sur le vent, ciel visible |
 
-- La météo garde ses mailles d'origine, d'environ 2,5 km, avec la valeur écrite dans chacune. Elle suit
+- La météo d'AROME garde ses mailles d'origine, d'environ 2,5 km ; celle des autres modèles est ramenée à ces mêmes mailles. La valeur est écrite dans chacune. La météo suit
   le curseur des heures ; les arbres et le relief ne changent pas.
 - Passez le curseur sur la carte : la valeur et le score du bloc à cet endroit s'affichent sous la
   légende. Sur écran tactile, touchez la carte.
@@ -179,7 +184,8 @@ chacun : un rocher sec en plein été peut avoir un score de 1.
 
 ### Comparer les modèles météo
 
-La carte suit AROME. Quelques secondes après l'ouverture de la fiche, le même point est aussi calculé avec deux autres modèles :
+La carte et la fiche suivent le modèle choisi dans le menu. Quelques secondes après l'ouverture de la fiche, le même point est
+aussi calculé avec les deux autres : la section « Comparaison des modèles » les montre toujours tous. À côté d'AROME :
 
 | Modèle | Service | Maille | Prévision | Intérêt |
 |---|---|---|---|---|
@@ -257,7 +263,7 @@ Ou en ligne de commande, suivi de `calculer` :
 | `telecharger` | dernière prévision Météo-France, début des précédentes, et runs manquants des autres modèles |
 | `telecharger --jours 14` | historique depuis Météo-France : plus précis qu'`amorcer`, mais 12 Go et environ 20 minutes |
 | `amorcer` | historique depuis Open-Meteo, léger ; l'infrarouge du ciel est alors estimé |
-| `calculer` | cartes horaires ; `--tout` pour repartir de zéro |
+| `calculer` | cartes horaires de chaque modèle ; `--modele icond2` pour un seul, `--tout` pour repartir de zéro |
 | `importer fichier` | ajoute un GRIB |
 | `evaluer` | compare vos observations aux scores V1 et V0 |
 | `resume` | contenu et valeurs extrêmes des données météo ; `--modele icond2` ou `dmi` pour un autre modèle |
@@ -283,7 +289,7 @@ Pour `vent: relief`, `couvert` ou `directions`, lancez d'abord `vent`.
 | `score: marge_rosee` | par temps humide, le score paraît trop bas (baissez) ou trop haut (augmentez) |
 
 Les données sont dans `donnees/`, hors du dépôt. Les cartes d'anciennes prévisions s'effacent seules
-(seule la dernière est gardée, 1,3 Go). Si vous supprimez ce dossier, refaites les étapes 4 et 5.
+(seule la dernière est gardée, 1,3 Go par modèle, plus environ 0,5 Go pour accélérer le calcul suivant). Si vous supprimez ce dossier, refaites les étapes 4 et 5.
 **Vos observations y sont aussi**, dans `observations.sqlite` : c'est le seul fichier irremplaçable, sauvegardez-le.
 
 **Zone plus petite, pour des essais rapides :** mettez `emprise: pilote` (5 × 5 km autour de Franchard

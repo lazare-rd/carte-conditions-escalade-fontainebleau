@@ -169,7 +169,8 @@ d'ouest, médiane avant la face : feuillus 1,0 m/s en hiver et 0,3 en été, ré
 
 ## Calcul sur la grille
 
-`bleau/grille.py` simule tous les pixels, par blocs de 40 000 points, depuis le début de l'historique.
+`bleau/grille.py` simule tous les pixels, un modèle météo après l'autre (résultats d'AROME dans `resultats/<zone>/`, des autres dans
+`resultats/<zone>/<modèle>/`), par blocs de 40 000 points, depuis le début de l'historique.
 Il garde l'état du rocher à minuit des derniers jours et repart du plus récent qui précède
 l'affichage, à condition que ni les paramètres, ni le terrain, ni la météo passée n'aient changé.
 Seuls les pixels de forêt (BD Forêt) et ceux à moins de 50 m sont calculés : 836 663 sur 1 577 600. Les
@@ -191,6 +192,7 @@ par run et 135 Mo par état. Sur la zone pilote : 35 s.
 - Le graphique « Ce qui gêne » affiche `1 − sec_film` et `1 − sec_cond`. L'API et `evaluation.csv` gardent les parts sèches (1 = sec).
 - Point : la simulation est refaite à la demande (1 à 3 s) pour donner toutes les composantes.
 - `/api/comparaison` (`bleau/comparaison.py`) refait cette simulation avec chaque autre modèle, sur 16 jours de passé au plus.
+  Le modèle de la carte (`?modele=`, accepté par toutes les routes de lecture) y garde sa place, sans valeurs.
   Pas de moyenne entre modèles : « sec ou trempé » deviendrait « un peu humide ». Une erreur reste dans la ligne du modèle.
 - Import d'un GRIB par l'interface : 500 Mo au plus, puis recalcul des cartes.
 

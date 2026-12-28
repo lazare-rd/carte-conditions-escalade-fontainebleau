@@ -1,6 +1,6 @@
 """Autres modèles que AROME (section `comparaison` de config.yaml), lus dans l'archive d'Open-Meteo.
 
-Ils servent seulement à comparer, sur la fiche d'un point. Chacun a sa propre série dans l'archive des runs.
+Chacun a sa propre série dans l'archive des runs, ses cartes et sa ligne dans la comparaison d'un point.
 Leurs mailles (triangles d'ICON, grille conique du DMI) sont ramenées une fois pour toutes à la grille
 d'AROME, par interpolation linéaire entre les trois mailles voisines. Le reste du calcul est donc le même.
 
@@ -225,7 +225,7 @@ def _completer(cfg, modele, runs, fs) -> int:
 def completer(cfg, jours=None, maintenant=None) -> dict[str, int | str]:
     """Archive les runs manquants des `jours` derniers jours. {modèle: nombre de runs ajoutés, ou erreur}.
 
-    Une panne ne touche que le modèle concerné : AROME et la carte n'en dépendent pas.
+    Une panne ne touche que le modèle concerné : AROME et ses cartes n'en dépendent pas.
     """
     maintenant = maintenant or pd.Timestamp.now("UTC").tz_localize(None)
     jours, r = jours or cfg["amorcage"]["jours"], {}

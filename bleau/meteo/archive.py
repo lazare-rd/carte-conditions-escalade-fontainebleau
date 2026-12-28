@@ -26,7 +26,17 @@ VENT100_ABSENT = ("Vent AROME à 100 m absent : le vent local ne peut pas être 
                   "`python -m bleau.cli telecharger` (Open-Meteo le publie parfois un peu après le reste)")
 # À échéance égale, le GRIB d'origine passe avant la copie Open-Meteo.
 PRIORITE = {"meteofrance": 0, "import": 1, "openmeteo": 2}
-AROME = "arome0025"                              # modèle de la carte ; les autres : `comparaison` dans config.yaml
+AROME = "arome0025"                              # modèle par défaut ; les autres : `comparaison` dans config.yaml
+
+
+def modeles(cfg) -> dict[str, str]:
+    """{identifiant: nom affiché} de tous les modèles, AROME en premier."""
+    return {AROME: "AROME", **{i: m["nom"] for i, m in cfg["comparaison"].items()}}
+
+
+def verifier_modele(cfg, modele):
+    if modele not in modeles(cfg):
+        raise ValueError(f"Modèle inconnu : {modele}. Choix : {', '.join(modeles(cfg))}")
 
 
 def construire_run(run, champs: dict, alt: xr.DataArray, source: str) -> xr.Dataset:
