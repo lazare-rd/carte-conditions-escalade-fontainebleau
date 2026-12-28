@@ -67,6 +67,7 @@ def main(argv=None):
     k.add_argument("--zone", choices=("pilote", "complete"), help="par défaut : `emprise` de config.yaml")
     k.add_argument("--modele", help="un seul modèle : arome0025, icond2 ou dmi ; par défaut, tous")
     k.add_argument("--tout", action="store_true", help="ignore les états sauvegardés")
+    s.add_parser("blocs", help="met à jour les blocs (6c et plus) et les secteurs de Boolder")
     s.add_parser("servir", help="lance l'application sur http://127.0.0.1")
     s.add_parser("evaluer", help="compare les scores V0 et V1 aux observations de terrain")
     s.add_parser("vent", help="recalcule le vent local après un changement de réglage, avec une image")
@@ -106,6 +107,9 @@ def main(argv=None):
                 print(terrain.construire(cfg, zone))
                 from .apercu import images
                 print(*images(cfg, zone), sep="\n")
+        elif a.cmd == "blocs":
+            from .blocs import mettre_a_jour
+            print(f"{mettre_a_jour()} blocs à partir de 6c")
         elif a.cmd == "calculer":
             from . import grille
             if a.modele:

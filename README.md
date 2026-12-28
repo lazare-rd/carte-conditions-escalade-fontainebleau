@@ -192,6 +192,30 @@ Pour retrouver un secteur ou un bloc sans ressaisir ses coordonnées :
 Vos lieux restent enregistrés d'une fois sur l'autre et apparaissent sur la carte. Cliquez sur leur nom, dans la liste ou sur
 la carte, pour ouvrir leur fiche ; ✎ change le nom ou la position, ✕ supprime. Un lieu doit être dans le cadre noir de la carte.
 
+### Voir les blocs de 6c et plus
+
+La carte montre les 5 140 blocs de 6c et plus recensés par [Boolder](https://www.boolder.com) : de petits points, qui
+grossissent un peu de près. Les 90 secteurs ont un contour en tirets et un nom, en rouge si Boolder y signale un avertissement. Dans la section « Blocs 6c et plus » :
+
+- **Afficher les blocs sur la carte :** décochez pour les cacher ;
+- **Afficher les secteurs :** de même pour les contours et les noms ;
+- **Cotations :** cliquez sur une ou plusieurs cotations pour ne voir qu'elles, sur « Toutes » pour revenir ;
+- **Chercher :** tapez une partie du nom d'un bloc ou d'un secteur, sans vous soucier des accents. La recherche porte sur tous ces blocs, même
+  filtrés ou cachés.
+
+Passez le curseur sur un bloc pour lire son nom, cliquez pour ouvrir sa fiche : lien bleau.info, photo avec le tracé, blocs voisins,
+puis les mêmes conditions que pour n'importe quel point. Les photos viennent du site de Boolder et demandent une connexion.
+Un bloc hors du cadre noir a une fiche, mais pas de conditions.
+
+Cliquez sur le nom d'un secteur pour le cadrer et lire sa description. **Les avertissements (secteur fermé après un incendie, période de
+chasse…) sont repris de Boolder tels quels**, à la date de la dernière mise à jour ci-dessous : vérifiez avant de partir.
+
+Pour reprendre les derniers ajouts de Boolder, puis recharger la page :
+
+```bash
+.venv/bin/python -m bleau.cli blocs
+```
+
 ### Comparer les modèles météo
 
 La carte et la fiche suivent le modèle choisi dans le menu. Quelques secondes après l'ouverture de la fiche, le même point est
@@ -355,3 +379,4 @@ et Apremont), puis lancez `terrain` (1 minute) et `calculer` (moins d'une minute
 - Prévisions : Météo-France, AROME (Licence Ouverte 2.0) ; historique via Open-Meteo (CC BY 4.0).
 - Modèles comparés : ICON-D2 (Deutscher Wetterdienst) et HARMONIE-AROME (Danmarks Meteorologiske Institut), via Open-Meteo (CC BY 4.0).
 - Relief, forêt et fond de carte : IGN, Géoplateforme (Licence Ouverte 2.0).
+- Blocs : [Boolder](https://github.com/boolder-org/boolder-data) (CC BY 4.0), réduits aux 6c et plus. Photos affichées depuis leur site.

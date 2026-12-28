@@ -35,6 +35,20 @@
       <ul id="liste-lieux" class="liste"></ul>
       <button id="ajouter-lieu" type="button">+ Ajouter un lieu</button>
     </details>
+    <details id="blocs" open hidden>
+      <summary>Blocs 6c et plus (<span id="nb-blocs"></span>)</summary>
+      <label class="case"><input id="voir-blocs" type="checkbox" checked> Afficher les blocs sur la carte</label>
+      <label class="case"><input id="voir-secteurs" type="checkbox" checked> Afficher les secteurs</label>
+      <div id="cotations" role="group" aria-label="Cotations affichées"></div>
+      <form id="recherche" role="search">
+        <div class="ligne">
+          <input id="nom-bloc" type="text" autocomplete="off" placeholder="Nom d'un bloc ou secteur" aria-label="Nom d'un bloc ou d'un secteur">
+          <button>Chercher</button>
+        </div>
+      </form>
+      <p id="etat-recherche" role="status"></p>
+      <ul id="resultats" class="liste"></ul>
+    </details>
     <div id="legende"></div>
     <p id="lecture" aria-live="off">Passez le curseur sur la carte pour lire les valeurs.</p>
     <label class="opacite">Opacité de la carte

@@ -38,6 +38,18 @@ export interface Comparaison { heures: string[]; modeles: AutreModele[] }
 
 export interface Lieu { id: number; nom: string; lat: number; lon: number }
 
+/** Champs de bleau/blocs.py ; cle : le nom simplifié pour la recherche, et sans son article. */
+export interface Bloc {
+  id: number; nom: string; cotation: string; lat: number; lon: number; secteur: string; type: string; assis: number;
+  bleau: N; popularite: number; photo: N; trace: [number, number][]; cle: string; cleCourte: string;
+}
+
+/** Secteur de Boolder. centre et contour : longitude, latitude ; nb : blocs de 6c et plus. */
+export interface Secteur {
+  nom: string; priorite: number; centre: [number, number]; contour: [number, number][];
+  description: string; avertissement: string; cle: string; nb: number;
+}
+
 export interface Observation {
   id: number; heure: string; lat: number; lon: number; face: string; etat: string; vent: string;
   adherence: N; note: string;
