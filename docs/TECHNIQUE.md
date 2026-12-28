@@ -59,6 +59,12 @@ L'exposant 3 a été choisi sur cette même période, parmi d'autres méthodes (
 d'AROME par les écarts aux stations) : le gain réel peut être un peu plus faible. Corriger AROME plutôt que le
 remplacer donnait 14 % de verdicts faux.
 
+**Choix des stations :** celles que l'utilisateur écarte sont dans `meteo/mesures/ecartees.json`, toujours téléchargées mais
+retirées avant la répartition. `GET /api/stations` donne la part de chacune (poids moyen sur les mailles de la zone, parmi les
+stations qui ont mesuré ces 48 h) ; `PUT /api/stations/{id}` change le choix. Les cartes notent le choix avec lequel elles
+sont calculées (`stations_ecartees`) : s'il a changé, `/api/etat` répond `stations_a_jour: false` et l'interface propose
+`POST /api/calcul`. Les états sauvegardés ne resservent pas, puisque la météo passée a changé.
+
 **Température, humidité et vent ne sont pas corrigés.** Aux mêmes stations, corriger la température par l'erreur des 6 dernières
 heures la réduit de 0,8 à 0,6 ou 0,7 °C pendant 3 h, et n'apporte presque rien après 6 h.
 

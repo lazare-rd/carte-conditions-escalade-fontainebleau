@@ -129,6 +129,15 @@ au moins). Ajoutez cette ligne à `crontab -e`, avec le bon chemin. Les autres h
 La fiche d'un point suit les nouvelles mesures toute seule ; pour les cartes, relancez `calculer`. La fiche indique
 combien d'heures de pluie sont mesurées, et la couche « Pluie » dit pour chaque heure si elle est mesurée ou prévue.
 
+**Voir et choisir les stations :** les gouttes bleues de la carte sont les stations prises en compte, les blanches en
+pointillé celles qui sont ignorées. Le menu « Stations de pluie » donne pour chacune sa part dans la pluie mesurée, son cumul
+sur 48 h et l'heure de sa dernière mesure.
+
+- Décochez une station pour que les trois modèles l'ignorent, par exemple si sa mesure semble fausse. Le choix est gardé.
+- La fiche d'un point suit aussitôt. Les cartes attendent un calcul : cliquez sur « Recalculer les cartes », qui met à jour le
+  modèle affiché (environ 10 minutes pour toute la forêt, car les 14 jours passés sont refaits).
+- S'il reste moins de 3 stations, la pluie prévue est utilisée. Les heures lues par le radar n'utilisent pas les stations.
+
 ## Lire la carte
 
 La barre du bas change l'heure affichée (heure de Paris), des 24 h précédant la prévision jusqu'à sa fin.

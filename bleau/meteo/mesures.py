@@ -177,6 +177,45 @@ def completer_stations(cfg, jours=None, maintenant=None, direct=True) -> int:
     return int((m.pluie != m.pluie_avant).sum())
 
 
+def ecartees(cfg) -> list[str]:
+    """Stations que l'utilisateur a désactivées : lues et affichées, mais ignorées par le calcul."""
+    f = dossier(cfg) / "ecartees.json"
+    return json.loads(f.read_text()) if f.exists() else []
+
+
+def activer(cfg, station, active) -> bool:
+    """Prend en compte ou écarte une station. False si elle est inconnue."""
+    if station not in set(lire_stations(cfg).station):
+        return False
+    l = sorted({*ecartees(cfg)} - {station} | (set() if active else {station}))
+    _remplacer(dossier(cfg) / "ecartees.json", lambda p: p.write_text(json.dumps(l)))
+    return True
+
+
+def resumer_stations(cfg, lats, lons) -> list[dict]:
+    """Stations de la plus proche à la plus lointaine du centre de la zone, avec leur rôle dans le calcul.
+
+    part : poids moyen de la station sur les mailles (lats, lons), 0 à 1, parmi celles qui comptent. muette : aucune
+    mesure sur les 48 dernières heures connues.
+    """
+    df, non = _pres(cfg, lire_stations(cfg)), set(ecartees(cfg))
+    if not len(df):
+        return []
+    recent = df[df.heure > df.heure.max() - pd.Timedelta("48h")]
+    ou = df.drop_duplicates("station", keep="last").set_index("station")
+    glat, glon = (a.ravel() for a in np.meshgrid(lats, lons, indexing="ij"))
+    compte = np.array([s in set(recent.station) and s not in non for s in ou.index])
+    w = compte / np.maximum(_distances(ou.lat.values, ou.lon.values, glat, glon), 1.0) ** cfg["mesures"]["puissance"]
+    part = (w / np.maximum(w.sum(1, keepdims=True), 1e-12)).mean(0)
+    km = _distances(ou.lat.values, ou.lon.values, np.array([np.mean(lats)]), np.array([np.mean(lons)]))[0]
+    pluie = recent.groupby("station").pluie.sum()
+    r = [{"id": s, "nom": (o.nom or s).replace("_SAPC", "").replace("_", " ").title(), "lat": o.lat, "lon": o.lon,
+          "km": round(float(k)), "active": s not in non, "muette": s not in pluie.index, "derniere": o.heure.isoformat(),
+          "pluie_48h": round(float(pluie[s]), 1) if s in pluie.index else None, "part": round(float(p), 3)}
+         for (s, o), k, p in zip(ou.iterrows(), km, part)]
+    return sorted(r, key=lambda x: x["km"])
+
+
 def sans_fausses_pluies(p: np.ndarray) -> np.ndarray:
     """(heures, stations). Retire les basculements isolés de l'auget : rosée ou égouttage, pas de la pluie.
 
@@ -331,13 +370,14 @@ def empreinte_fichiers(cfg, maintenant=None) -> tuple:
     maintenant = maintenant or pd.Timestamp.now("UTC")
     fini = f"radar_{maintenant:%Y%m%dT%H}.npz"
     return tuple(sorted((f.name, f.stat().st_mtime_ns) for f in dossier(cfg).iterdir()
-                        if f.name == "stations.csv" or f.name.startswith("radar_") and f.name <= fini))
+                        if f.name in ("stations.csv", "ecartees.json") or f.name.startswith("radar_") and f.name <= fini))
 
 
 def corriger(cfg, ds):
     """Remplace `pluie` par la mesure aux heures qui en ont une, et ajoute `pluie_source`.
 
-    Une heure absente du modèle le reste : les autres variables y manquent aussi.
+    Une heure absente du modèle le reste : les autres variables y manquent aussi. L'attribut `stations_ecartees`
+    garde le choix de l'utilisateur au moment de la lecture.
     """
     heures = pd.DatetimeIndex(ds.heure.values)
     source = np.zeros(len(heures), "int8")
@@ -347,7 +387,10 @@ def corriger(cfg, ds):
         a_radar = np.isfinite(radar).all((1, 2))
         mesure = np.where(a_radar[:, None, None], radar, np.nan)
         source[a_radar] = RADAR
+        non = ecartees(cfg)
+        ds.attrs["stations_ecartees"] = non
         df = _pres(cfg, lire_stations(cfg))
+        df = df[~df.station.isin(non)]
         df = df[(df.heure >= heures[0] - pd.Timedelta("1h")) & (df.heure <= heures[-1] + pd.Timedelta("1h"))]
         if len(df):
             t = df.pivot_table(index="heure", columns="station", values="pluie", aggfunc="last")

@@ -106,6 +106,41 @@ def test_mesures_desactivees_ou_ecartees(cfg):
     assert (ds.pluie == 1).all() and not ds.pluie_source.any()
 
 
+def test_station_ecartee(cfg):
+    _, lats, _, lons = openmeteo._indices(cfg)
+    lieux = {**LIEUX, "77306001": (48.61, 2.68)}
+    l = [(s, n, *lieux[s], H0 + pd.Timedelta(hours=k), v) for s, n, v in (("77186002", "FONTAINEBLEAU_SAPC", 8), ("91405002", "", 1),
+         ("77333003", "", 1), ("77306001", "MELUN", 1)) for k in range(2)]
+    pd.DataFrame(l, columns=mesures.COLONNES).to_csv(mesures.dossier(cfg) / "stations.csv", index=False)
+    r = mesures.resumer_stations(cfg, lats, lons)
+    assert r[0]["nom"] == "Fontainebleau" and r[0]["id"] == "77186002" and r[0]["pluie_48h"] == 16 and r[0]["part"] > 0.2
+    assert [x["km"] for x in r] == sorted(x["km"] for x in r) and sum(x["part"] for x in r) == pytest.approx(1, abs=0.01)
+    avec, avant = mesures.corriger(cfg, _serie(cfg)), mesures.empreinte_fichiers(cfg)
+    assert float(avec.pluie[0].max()) > 5
+
+    assert mesures.activer(cfg, "77186002", False) and not mesures.activer(cfg, "inconnue", False)
+    r = mesures.resumer_stations(cfg, lats, lons)
+    assert not r[0]["active"] and r[0]["part"] == 0 and sum(x["part"] for x in r) == pytest.approx(1, abs=0.01)
+    sans = mesures.corriger(cfg, _serie(cfg))
+    np.testing.assert_allclose(sans.pluie[0], 1, rtol=1e-6)                 # il ne reste que les trois autres
+    assert sans.attrs["stations_ecartees"] == ["77186002"]
+    assert mesures.empreinte_fichiers(cfg) != avant, "les séries gardées en mémoire doivent être relues"
+
+    mesures.activer(cfg, "77306001", False)                                 # plus que deux : trop peu, retour à la prévision
+    assert not mesures.corriger(cfg, _serie(cfg)).pluie_source.any()
+    for s in ("77186002", "77306001"):
+        mesures.activer(cfg, s, True)
+    xr.testing.assert_equal(mesures.corriger(cfg, _serie(cfg)), avec)
+
+
+def test_station_muette(cfg):
+    _, lats, _, lons = openmeteo._indices(cfg)
+    _stations(cfg, {"77186002": [0] * 60, "91405002": [0] * 60, "77333003": [3]})
+    r = {x["id"]: x for x in mesures.resumer_stations(cfg, lats, lons)}
+    assert r["77333003"]["muette"] and r["77333003"]["part"] == 0 and r["77333003"]["pluie_48h"] is None
+    assert r["77333003"]["derniere"] == "2026-12-20T00:00:00" and not r["77186002"]["muette"]
+
+
 def test_serie_et_pluie_mesuree(cfg):
     _, lats, _, lons = openmeteo._indices(cfg)
     f = lambda v: xr.DataArray(np.full((len(lats), len(lons)), float(v)), dims=("lat", "lon"), coords={"lat": lats, "lon": lons})

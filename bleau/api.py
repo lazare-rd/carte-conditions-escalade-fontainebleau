@@ -21,7 +21,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import blocs, comparaison, config, coordonnees, donnees, grille, lieux, observations, rendu, simulation, terrain
 from .forcages import FACES
-from .meteo import archive, grib, mesures
+from .meteo import archive, grib, mesures, openmeteo
 from .physique import es_kpa, point_de_rosee
 
 WEB = config.RACINE / "web" / "dist"
@@ -45,6 +45,10 @@ def verifier_interface(web=None):
     sources = [web.parent / "index.html", web.parent / "package-lock.json", *(web.parent / "src").glob("*")]
     if max((f.stat().st_mtime for f in sources if f.exists()), default=0) > page.stat().st_mtime:
         raise ValueError(f"Interface plus ancienne que le code : {commande}")
+
+
+class Station(BaseModel):
+    active: bool
 
 
 class Observation(BaseModel):
@@ -166,6 +170,17 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
             calcul["processus"] = p = None
         return {"en_cours": p is not None, "erreur": calcul["erreur"]}
 
+    def lancer(modele):
+        """Recalcule les cartes d'un modèle en arrière-plan ; /api/etat en donne l'avancement."""
+        with verrou:
+            if etat_calcul()["en_cours"]:
+                return False
+            calcul["erreur"], calcul["journal"] = None, tempfile.TemporaryFile()
+            calcul["processus"] = subprocess.Popen(
+                [sys.executable, "-m", "bleau.cli", "calculer", "--zone", zone, "--modele", modele], cwd=config.RACINE,
+                stdout=subprocess.DEVNULL, stderr=calcul["journal"])
+            return True
+
     @app.get("/api/etat")
     def etat(modele: str = archive.AROME):
         m, _ = resultat(modele)
@@ -177,7 +192,29 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
         return {**m, "modele": modele, "version": f"{m['run']}-{m['calcule_le']}-{donnees_lues}",
                 "modeles": [{"id": i, "nom": n, "calcule": i in prets} for i, n in modeles.items()],
                 "coins": [[a, b] for a, b in zip(lon, lat)], "couches": list(catalogue(modele).values()),
+                "stations_a_jour": not cfg["mesures"]["actif"] or m.get("stations_ecartees", []) == mesures.ecartees(cfg),
                 "calcul": etat_calcul()}
+
+    @app.post("/api/calcul", status_code=202)
+    def recalculer(modele: str = archive.AROME):
+        archive.verifier_modele(cfg, modele)
+        if not lancer(modele):
+            raise HTTPException(409, "Un calcul est déjà en cours")
+        return {"modele": modele}
+
+    @app.get("/api/stations")
+    def lire_stations():
+        _, lats, _, lons = openmeteo._indices(cfg)
+        passe = pd.date_range(end=pd.Timestamp.now("UTC").tz_localize(None).floor("h"), periods=48, freq="h")
+        radar = np.isfinite(mesures.pluie_radar(cfg, passe, lats, lons)).all((1, 2))
+        return {"actif": cfg["mesures"]["actif"], "minimum": cfg["mesures"]["stations_min"], "radar_48h": int(radar.sum()),
+                "stations": mesures.resumer_stations(cfg, lats, lons)}
+
+    @app.put("/api/stations/{id_}")
+    def choisir_station(id_: str, s: Station):
+        if not mesures.activer(cfg, id_, s.active):
+            raise HTTPException(404, "Station inconnue")
+        return lire_stations()
 
     @app.get("/api/carte/{couche}/{vue}/{k}.png")
     def carte(couche: str, vue: str, k: int, ouest: float, sud: float, est: float, nord: float,
@@ -383,12 +420,7 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
             runs = archive.lister(cfg)
             ds = grib.importer(f, cfg, archive.lire(runs[-1]).alt if runs else None)
         archive.ecrire(ds, archive.chemin_run(cfg, ds.attrs["run"], "import"))
-        with verrou:
-            if not etat_calcul()["en_cours"]:
-                calcul["erreur"], calcul["journal"] = None, tempfile.TemporaryFile()
-                calcul["processus"] = subprocess.Popen(
-                    [sys.executable, "-m", "bleau.cli", "calculer", "--zone", zone, "--modele", archive.AROME], cwd=config.RACINE,
-                    stdout=subprocess.DEVNULL, stderr=calcul["journal"])
+        lancer(archive.AROME)
         return {"run": ds.attrs["run"], "echeances": len(ds.heure), "strd": ds.attrs["strd_origine"]}
 
     def precharger():

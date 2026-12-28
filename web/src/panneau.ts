@@ -1,5 +1,5 @@
 import { graphe, type Serie } from "./graphe";
-import { echapper, heureLongue, nb, type AutreModele, type Comparaison, type N, type Point } from "./api";
+import { echapper, heureLongue, nb, pc, type AutreModele, type Comparaison, type N, type Point } from "./api";
 
 export const NOMS: Record<string, string> = { dessus: "Dessus", nord: "Nord", est: "Est", sud: "Sud", ouest: "Ouest" };
 const TEINTES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"];
@@ -13,7 +13,6 @@ function relief(f: N, avant: N, apres: N): string {
   return (f > 1.05 ? "vent accéléré" : f < 0.6 ? "abrité" : f < 0.95 ? "vent freiné" : "sans effet notable")
     + (Math.abs(ecart) >= 5 ? `, dévié de ${Math.abs(ecart)}° : vient ${de(apres)}` : "");
 }
-const pc = (v: N | undefined) => (v == null ? "–" : `${Math.round(v * 100)} %`);
 
 function etatFace(p: Point, k: number, f: number): string {
   const v = (n: "sec_film" | "sec_cond") => p.par_face[n][k][f] ?? 1;
