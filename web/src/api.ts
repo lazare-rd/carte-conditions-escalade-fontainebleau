@@ -44,6 +44,12 @@ export interface Bloc {
   bleau: N; popularite: number; photo: N; trace: [number, number][]; cle: string; cleCourte: string;
 }
 
+/** Secteur de Boolder. centre et contour : longitude, latitude ; nb : blocs de 6c et plus. */
+export interface Secteur {
+  nom: string; priorite: number; centre: [number, number]; contour: [number, number][];
+  description: string; avertissement: string; cle: string; nb: number;
+}
+
 export interface Observation {
   id: number; heure: string; lat: number; lon: number; face: string; etat: string; vent: string;
   adherence: N; note: string;

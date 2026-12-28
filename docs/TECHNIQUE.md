@@ -219,7 +219,7 @@ vraies probabilités, le Brier les traite comme telles. L'adhérence notée est 
 
 ## Blocs
 
-`bleau/blocs.py` extrait de la base SQLite de Boolder les passages de 6c et plus vers `bleau/blocs.json` (0,8 Mo, suivi par git, un
+`bleau/blocs.py` extrait de la base SQLite de Boolder les passages de 6c et plus, et les secteurs avec leur contour (`areas.geojson`), vers `bleau/blocs.json` (0,8 Mo, suivi par git, un
 passage par ligne), servi tel quel par `/api/blocs`. Filtre et recherche se font dans le navigateur (`web/src/blocs.ts`). La photo,
 environ 200 Ko, est chargée par le navigateur depuis `assets.boolder.com` sans retarder la fiche, et demandée dès le survol.
 

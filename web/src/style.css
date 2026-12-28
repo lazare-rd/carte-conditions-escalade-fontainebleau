@@ -126,6 +126,12 @@ fieldset label { color: var(--encre); font-size: 14px; }
 #resultats:empty { margin: 0; }
 .bulle-bloc { pointer-events: none; }
 .bulle-bloc .maplibregl-popup-content { padding: 3px 8px; font: 12px/1.4 system-ui, sans-serif; pointer-events: none; }
+.bulle-secteur .maplibregl-popup-content { font: 13px/1.4 system-ui, sans-serif; padding: 10px 12px; max-height: 185px; overflow: auto; display: grid; gap: 4px; }
+.bulle-secteur h2 { padding-right: 14px; }
+.bulle-secteur p + p { margin-top: 6px; }
+.bulle-secteur .maplibregl-popup-close-button { min-height: 0; border: 0; }
+.description { white-space: pre-line; }
+.bloc .avertissement { margin-top: 6px; }
 .bloc { margin-bottom: 10px; }
 .bloc a { color: var(--accent); }
 .bloc figure { position: relative; margin: 8px 0 0; background: #f1f1f1; border-radius: 6px; overflow: hidden; }

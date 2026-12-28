@@ -4,7 +4,7 @@ import * as maplibregl from "maplibre-gl";
 import urlWorker from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { appel, heureLongue, jour, heureSeule, nb, type Bloc, type Comparaison, type Couche, type Etat, type Lieu, type N, type Observation, type Point } from "./api";
 import { afficher, afficherBloc, NOMS, type Choix, type EnTete } from "./panneau";
-import { blocSous, decrireBloc, installer } from "./blocs";
+import { blocSous, decrireBloc, installer, ouvrirSecteurSous } from "./blocs";
 
 maplibregl.setWorkerUrl(urlWorker);
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -72,7 +72,7 @@ function dessinerCarte() {
     carte.on("resize", dessinerCarte);
     carte.addLayer({ id: "score", type: "raster", source: "score",
       paint: { "raster-opacity": Number(opacite.value) / 100, "raster-fade-duration": 0, "raster-resampling": "linear" } },
-      carte.getLayer("blocs") && "blocs");              // toujours sous les blocs
+      carte.getLayer("contours") && "contours");        // toujours sous les secteurs et les blocs
     carte.addSource("cadre", { type: "geojson", data: { type: "Feature", properties: {},
       geometry: { type: "LineString", coordinates: [...etat.coins, etat.coins[0]] } } });
     carte.addLayer({ id: "cadre", type: "line", source: "cadre", paint: { "line-color": "#191919", "line-width": 1.5 } });
@@ -309,6 +309,7 @@ $("gps").addEventListener("submit", async (e) => {
 carte.on("click", (e) => {
   ou = e.lngLat;                                       // écrans tactiles : pas de survol
   lire(0);
+  if (ouvrirSecteurSous(e.point)) return;
   const b = blocSous(e.point);
   if (b) { ouvrirBloc(b); return; }
   $<HTMLInputElement>("coord").value = `${e.lngLat.lat.toFixed(5)}, ${e.lngLat.lng.toFixed(5)}`;
