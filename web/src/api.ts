@@ -36,6 +36,8 @@ export interface AutreModele {
 }
 export interface Comparaison { heures: string[]; modeles: AutreModele[] }
 
+export interface Lieu { id: number; nom: string; lat: number; lon: number }
+
 export interface Observation {
   id: number; heure: string; lat: number; lon: number; face: string; etat: string; vent: string;
   adherence: N; note: string;

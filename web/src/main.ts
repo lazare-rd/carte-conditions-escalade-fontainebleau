@@ -2,7 +2,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import "./style.css";
 import * as maplibregl from "maplibre-gl";
 import urlWorker from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { appel, heureLongue, jour, heureSeule, nb, type Comparaison, type Couche, type Etat, type N, type Observation, type Point } from "./api";
+import { appel, heureLongue, jour, heureSeule, nb, type Comparaison, type Couche, type Etat, type Lieu, type N, type Observation, type Point } from "./api";
 import { afficher, NOMS, type Choix } from "./panneau";
 
 maplibregl.setWorkerUrl(urlWorker);
@@ -16,6 +16,7 @@ let stylePret = false;
 let choix: Choix | null = null;
 let repere: maplibregl.Marker | null = null;
 let demande = 0;
+let lieux: Lieu[] = [];
 
 const tuiles = (nom: string, format: string) =>
   "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&STYLE=normal&TILEMATRIXSET=PM" +
@@ -152,7 +153,9 @@ function dessinerPanneau() {
       if (i >= 0) { curseur.value = String(i); dessinerCarte(); }
     }
     dessinerPanneau();
-  }, () => { choix = null; demande++; repere?.remove(); repere = null; dessinerPanneau(); }, ouvrirObservation);
+  }, () => { choix = null; demande++; repere?.remove(); repere = null; dessinerPanneau(); }, ouvrirObservation,
+  () => { const p = choix!.point; ouvrirLieu(lieuEn(p.lat, p.lon), `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`); },
+  lieuEn(choix.point.lat, choix.point.lon)?.nom);
 }
 
 function changerHeure() {
@@ -301,6 +304,86 @@ $("import").addEventListener("submit", async (e) => {
     info.textContent = (err as Error).message;
   }
 });
+
+// --- Lieux enregistrés ---
+const dialogueLieu = $<HTMLDialogElement>("dialogue-lieu"), formulaireLieu = $<HTMLFormElement>("lieu");
+let marques: maplibregl.Marker[] = [], lieuModifie: Lieu | undefined;
+
+function lieuEn(lat: number, lon: number) {
+  return lieux.find((l) => Math.abs(l.lat - lat) < 6e-6 && Math.abs(l.lon - lon) < 6e-6);
+}
+
+function ouvrirLieu(l: Lieu | undefined, coordonnees: string) {
+  lieuModifie = l;
+  $("titre-lieu").textContent = l ? "Modifier le lieu" : "Ajouter un lieu";
+  $("erreur-lieu").textContent = "";
+  const champ = (n: string) => formulaireLieu.elements.namedItem(n) as HTMLInputElement;
+  champ("nom").value = l?.nom ?? "";
+  champ("coordonnees").value = l ? `${l.lat}, ${l.lon}` : coordonnees;
+  dialogueLieu.showModal();
+}
+
+function allerAuLieu(l: Lieu) {
+  $<HTMLInputElement>("coord").value = `${l.lat}, ${l.lon}`;
+  carte.easeTo({ center: [l.lon, l.lat] });
+  void placer(l.lat, l.lon);
+}
+
+async function listerLieux() {
+  lieux = await appel<Lieu[]>("/api/lieux");
+  $("nb-lieux").textContent = String(lieux.length);
+  const bouton = (texte: string, nom: string, action: () => void) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = texte;
+    if (nom) { b.title = nom; b.setAttribute("aria-label", nom); }
+    b.addEventListener("click", action);
+    return b;
+  };
+  $("liste-lieux").replaceChildren(...lieux.map((l) => {
+    const li = document.createElement("li");
+    li.append(bouton(l.nom, "", () => allerAuLieu(l)),
+      bouton("✎", `Modifier ${l.nom}`, () => ouvrirLieu(l, "")),
+      bouton("✕", `Supprimer ${l.nom}`, async () => {
+        if (!confirm(`Supprimer « ${l.nom} » ?`)) return;
+        try {
+          await appel(`/api/lieux/${l.id}`, { method: "DELETE" });
+          await listerLieux();
+        } catch (e) { erreur.textContent = (e as Error).message; }
+      }));
+    return li;
+  }));
+  marques.forEach((m) => m.remove());
+  marques = lieux.map((l) => {
+    const b = bouton("", `Ouvrir ${l.nom}`, () => allerAuLieu(l)), nom = document.createElement("span");
+    b.className = "lieu";
+    nom.textContent = l.nom;
+    b.append(document.createElement("i"), nom);
+    b.addEventListener("click", (e) => e.stopPropagation());      // sinon la carte place aussi un point sous le nom
+    // Le centre du rond, à gauche du nom, est sur le lieu.
+    return new maplibregl.Marker({ element: b, anchor: "left", offset: [-6.5, 0] }).setLngLat([l.lon, l.lat]).addTo(carte);
+  });
+  dessinerPanneau();                                   // le titre de la fiche suit le nom du lieu
+}
+
+$("ajouter-lieu").addEventListener("click", () => ouvrirLieu(undefined, $<HTMLInputElement>("coord").value));
+$("annuler-lieu").addEventListener("click", () => dialogueLieu.close());
+formulaireLieu.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    const r = await appel<{ lat: number; lon: number }>(lieuModifie ? `/api/lieux/${lieuModifie.id}` : "/api/lieux", {
+      method: lieuModifie ? "PUT" : "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.fromEntries(new FormData(formulaireLieu))) });
+    dialogueLieu.close();
+    $<HTMLDetailsElement>("mes-lieux").open = true;
+    await listerLieux();
+    const l = lieuEn(r.lat, r.lon), p = choix?.point;
+    if (l && !(p && lieuEn(p.lat, p.lon) === l)) allerAuLieu(l);
+  } catch (err) {
+    $("erreur-lieu").textContent = (err as Error).message;
+  }
+});
+listerLieux().catch(() => {});                         // un serveur arrêté est déjà signalé par charger()
 
 // --- Observations de terrain ---
 const dialogue = $<HTMLDialogElement>("dialogue"), formulaire = $<HTMLFormElement>("observation");

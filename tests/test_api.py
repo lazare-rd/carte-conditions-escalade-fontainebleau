@@ -210,3 +210,25 @@ def test_page_d_une_autre_version(cfg, monkeypatch, tmp_path):
         assert lire(**bon).status_code == 200
     # MapLibre demande les images par fetch, sans l'en-tête : elles ne doivent pas être refusées.
     assert cl.get("/api/carte/score_v1/sud/0.png", params=CADRE, headers=fetch).status_code != 409
+
+
+def test_lieux(client, monde):  # noqa: F811
+    lat, lon = grille.points(monde[0], 2154)
+    ici, la = f"{lat[40]:.6f}, {lon[40]:.6f}", f"{lat[50]:.6f}, {lon[50]:.6f}"
+    poster = lambda nom, c: client.post("/api/lieux", json={"nom": nom, "coordonnees": c})
+    a = poster("  Bas   Cuvier ", ici).json()["id"]
+    assert poster("éléphant", la).status_code == 200
+    # Relu par une application relancée : l'enregistrement est durable.
+    l = TestClient(api.creer(client.cfg)).get("/api/lieux").json()
+    assert [x["nom"] for x in l] == ["Bas Cuvier", "éléphant"]
+    assert (l[0]["lat"], l[0]["lon"]) == pytest.approx((lat[40], lon[40]), abs=1e-6)
+    for nom, c, message in (("bas cuvier", la, "déjà"), (" ", la, "nom"), ("x" * 61, la, "long"),
+                            ("A", "43.6, 1.44", "hors de la zone"), ("A", "ici", "Formats")):
+        r = poster(nom, c)
+        assert r.status_code == 422 and message in r.json()["detail"]
+    assert client.put(f"/api/lieux/{a}", json={"nom": "bas cuvier", "coordonnees": la}).status_code == 200
+    assert client.put(f"/api/lieux/{a}", json={"nom": "Éléphant".lower(), "coordonnees": la}).status_code == 422
+    assert client.put("/api/lieux/999", json={"nom": "Z", "coordonnees": la}).status_code == 404
+    assert client.delete(f"/api/lieux/{a}").status_code == 200 and client.delete(f"/api/lieux/{a}").status_code == 404
+    assert [x["nom"] for x in client.get("/api/lieux").json()] == ["éléphant"]
+    assert client.get("/api/observations").json() == []

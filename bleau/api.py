@@ -18,12 +18,17 @@ from pydantic import BaseModel
 from pyproj import Transformer
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import comparaison, config, coordonnees, donnees, grille, observations, rendu, simulation, terrain
+from . import comparaison, config, coordonnees, donnees, grille, lieux, observations, rendu, simulation, terrain
 from .forcages import FACES
 from .meteo import archive, grib
 from .physique import es_kpa, point_de_rosee
 
 WEB = config.RACINE / "web" / "dist"
+
+
+class Lieu(BaseModel):
+    nom: str
+    coordonnees: str         # formats de coordonnees.lire
 
 
 def verifier_interface(web=None):
@@ -305,6 +310,32 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
                 d["motif"] = str(e)
             r.append(d)
         return {"heures": [h[:19] for h in heures], "modeles": r}
+
+    @app.get("/api/lieux")
+    def lire_lieux():
+        return lieux.lister(cfg)
+
+    def enregistrer_lieu(l: Lieu, id_=None):
+        lat, lon = coordonnees.lire(l.coordonnees)
+        localiser(lat, lon)
+        id_ = lieux.enregistrer(cfg, l.nom, lat, lon, id_)
+        if id_ is None:
+            raise HTTPException(404, "Lieu introuvable")
+        return {"id": id_, "lat": round(lat, 6), "lon": round(lon, 6)}
+
+    @app.post("/api/lieux")
+    def ajouter_lieu(l: Lieu):
+        return enregistrer_lieu(l)
+
+    @app.put("/api/lieux/{id_}")
+    def modifier_lieu(id_: int, l: Lieu):
+        return enregistrer_lieu(l, id_)
+
+    @app.delete("/api/lieux/{id_}")
+    def supprimer_lieu(id_: int):
+        if not lieux.supprimer(cfg, id_):
+            raise HTTPException(404, "Lieu introuvable")
+        return {"supprime": id_}
 
     @app.get("/api/observations")
     def lire_observations():

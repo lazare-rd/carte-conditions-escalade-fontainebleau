@@ -215,6 +215,8 @@ qui précèdent (72 h continues au moins) et compare à « sec » (1) ou « humi
 V1 = `sec_film × sec_cond`, V0 = part sèche de son film d'eau. Ces parts ne sont pas de
 vraies probabilités, le Brier les traite comme telles. L'adhérence notée est comparée au score.
 
+`bleau/lieux.py` garde les lieux enregistrés (nom unique, latitude, longitude) dans le même fichier, table `lieux`.
+
 ## Développement
 
 `servir` dans un terminal, `cd web && npm run dev` dans un autre. Tests, sans réseau :

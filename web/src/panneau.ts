@@ -94,14 +94,14 @@ function autresModeles(p: Point, c: Choix["comparaison"], k: number, f: number):
 export interface Choix { point: Point; k: number; face: number; version: string; comparaison?: Comparaison | string }
 
 export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>) => void,
-  fermer: () => void, noter: () => void) {
+  fermer: () => void, noter: () => void, enregistrer: () => void, lieu?: string) {
   const { point: p, k, face: f } = c, q = p.par_face, v = p.vent, t = p.terrain, nom = echapper(p.modele.nom);
   const hauteur = el.scrollTop, larg = Math.max(280, el.clientWidth - 34);
   const facteur = (nom: string, x: N, aide: string) =>
     `<tr><td>${nom}<small>${aide}</small></td><td>× ${nb(x, 2)}</td></tr>`;
   el.innerHTML = `
-    <header><h2>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}</h2><button class="fermer" aria-label="Fermer">✕</button></header>
-    <p class="sous-titre">${heureLongue(p.heures[k])}, selon ${nom}</p>
+    <header><h2>${lieu ? echapper(lieu) : `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`}</h2><button class="fermer" aria-label="Fermer">✕</button></header>
+    <p class="sous-titre">${lieu ? `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}<br>` : ""}${heureLongue(p.heures[k])}, selon ${nom}</p>
     <table class="faces"><thead><tr><th>Face</th><th>Score</th><th>État</th><th>Séchage restant</th></tr></thead><tbody>
       ${p.faces.map((n, i) => `<tr data-face="${i}" class="${i === f ? "active" : ""}">
         <td><button aria-pressed="${i === f}">${NOMS[n]}</button></td>
@@ -112,6 +112,7 @@ export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>)
     <p class="eau">${eauRecue(p, k, f)}</p>
     <p class="v0">Score simple sans terrain (V0) : ${nb(p.score_v0[k], 2)}</p>
     <button class="noter">Noter ce que j'ai vu ici</button>
+    <button class="noter enregistrer">${lieu ? "Modifier ce lieu" : "Enregistrer ce lieu"}</button>
     <h3>Comparaison des modèles</h3>
     ${autresModeles(p, c.comparaison, k, f)}
     <div id="graphes-modeles"></div>
@@ -139,6 +140,7 @@ export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>)
 
   el.querySelector(".fermer")!.addEventListener("click", fermer);
   el.querySelector(".noter")!.addEventListener("click", noter);
+  el.querySelector(".enregistrer")!.addEventListener("click", enregistrer);
   el.querySelectorAll<HTMLElement>("tr[data-face]").forEach((r) =>
     r.addEventListener("click", () => changer({ face: Number(r.dataset.face) })));
 

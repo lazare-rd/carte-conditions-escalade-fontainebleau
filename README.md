@@ -182,6 +182,16 @@ chacun : un rocher sec en plein été peut avoir un score de 1.
 | Film d'eau | surface sans eau | surface mouillée (0,05 mm ou plus) |
 | Condensation | roche à 2 °C ou plus au-dessus du point de rosée | roche au point de rosée ou en dessous |
 
+### Enregistrer ses lieux
+
+Pour retrouver un secteur ou un bloc sans ressaisir ses coordonnées :
+
+- depuis la fiche d'un point, « Enregistrer ce lieu », puis donnez-lui un nom ;
+- ou dans « Mes lieux », « + Ajouter un lieu », avec un nom et des coordonnées GPS.
+
+Vos lieux restent enregistrés d'une fois sur l'autre et apparaissent sur la carte. Cliquez sur leur nom, dans la liste ou sur
+la carte, pour ouvrir leur fiche ; ✎ change le nom ou la position, ✕ supprime. Un lieu doit être dans le cadre noir de la carte.
+
 ### Comparer les modèles météo
 
 La carte et la fiche suivent le modèle choisi dans le menu. Quelques secondes après l'ouverture de la fiche, le même point est
@@ -290,7 +300,7 @@ Pour `vent: relief`, `couvert` ou `directions`, lancez d'abord `vent`.
 
 Les données sont dans `donnees/`, hors du dépôt. Les cartes d'anciennes prévisions s'effacent seules
 (seule la dernière est gardée, 1,3 Go par modèle, plus environ 0,5 Go pour accélérer le calcul suivant). Si vous supprimez ce dossier, refaites les étapes 4 et 5.
-**Vos observations y sont aussi**, dans `observations.sqlite` : c'est le seul fichier irremplaçable, sauvegardez-le.
+**Vos observations et vos lieux y sont aussi**, dans `observations.sqlite` : c'est le seul fichier irremplaçable, sauvegardez-le.
 
 **Zone plus petite, pour des essais rapides :** mettez `emprise: pilote` (5 × 5 km autour de Franchard
 et Apremont), puis lancez `terrain` (1 minute) et `calculer` (moins d'une minute).
