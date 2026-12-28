@@ -38,10 +38,13 @@ export interface Observation {
   adherence: N; note: string;
 }
 
+// Nom du script construit : le serveur refuse une page d'une autre version que la sienne.
+const PAGE = import.meta.env.DEV ? "dev" : import.meta.url.split("/").pop()!;
+
 export async function appel<T>(url: string, options?: RequestInit): Promise<T> {
   let r: Response;
   try {
-    r = await fetch(url, options);
+    r = await fetch(url, { ...options, headers: { ...options?.headers, "X-Page": PAGE } });
   } catch {
     throw new Error("Serveur injoignable : relancez `python -m bleau.cli servir`.");
   }

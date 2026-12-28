@@ -296,7 +296,8 @@ et Apremont), puis lancez `terrain` (1 minute) et `calculer` (moins d'une minute
 | « Interface non construite » ou « plus ancienne que le code » | après l'installation ou un `git pull` : `cd web && npm install && npm run build`, puis relancez `servir` |
 | « can't access property … is undefined » en plaçant un point | même cause, page d'une ancienne version : reconstruisez l'interface comme ci-dessus, relancez `servir` et rechargez avec `Ctrl+Maj+R` |
 | « Serveur injoignable » | `servir` est arrêté : relancez-le |
-| « address already in use » | l'application tourne déjà, ou changez `serveur: port` |
+| « le port 8000 est déjà pris » | une application tourne déjà, peut-être dans une ancienne version : arrêtez-la, ou changez `serveur: port` |
+| « Cette page est d'une ancienne version » | rechargez avec `Ctrl+Maj+R` |
 | « hors de la zone calculée » | le point est hors du cadre noir de la carte |
 | « La hauteur des arbres n'est pas publiée ici » | le point est à l'est de la longitude 2,81 : voir « Zone couverte » |
 | « Cartes calculées par une version précédente » | lancez `calculer` |

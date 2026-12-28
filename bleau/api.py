@@ -1,6 +1,7 @@
 """API locale. À lancer avec `python -m bleau.cli servir` (127.0.0.1 uniquement)."""
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 import tempfile
@@ -50,6 +51,18 @@ class Observation(BaseModel):
     note: str = ""
 
 
+def page_perimee(entetes, web=None) -> bool:
+    """La requête vient-elle d'une page construite dans une autre version (cache du navigateur, onglet resté ouvert) ?
+
+    Seuls les appels faits par le script d'une page sont contrôlés : ni les images, ni curl.
+    """
+    page = (web or WEB) / "index.html"
+    if entetes.get("sec-fetch-dest") != "empty" or entetes.get("x-page") == "dev" or not page.exists():
+        return False
+    script = re.search(r'src="[^"]*/([^"/]+\.js)"', page.read_text(encoding="utf-8"))
+    return script is not None and entetes.get("x-page") != script[1]
+
+
 def _liste(a, chiffres=3):
     """Tableau -> listes JSON, NaN -> null."""
     a = np.asarray(a, float)
@@ -74,6 +87,9 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
         origine = req.headers.get("origin")
         if req.method != "GET" and origine and origine.split("//")[-1] != req.headers.get("host"):
             return JSONResponse({"detail": "Origine refusée"}, 403)
+        if req.url.path.startswith("/api/") and page_perimee(req.headers):
+            return JSONResponse({"detail": "Cette page est d'une ancienne version : rechargez-la avec Ctrl+Maj+R "
+                                           "(Cmd+Maj+R sur Mac)."}, 409)
         r = await suite(req)
         if r.headers.get("content-type", "").startswith("text/html"):
             r.headers["Cache-Control"] = "no-cache"      # sinon le navigateur peut garder la page d'avant une mise à jour

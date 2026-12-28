@@ -196,3 +196,15 @@ def test_page_jamais_gardee_en_cache(cfg, monkeypatch, tmp_path):
     (tmp_path / "index.html").write_text("<p>page</p>")
     monkeypatch.setattr(api, "WEB", tmp_path)
     assert TestClient(api.creer(cfg)).get("/").headers["cache-control"] == "no-cache"
+
+
+def test_page_d_une_autre_version(cfg, monkeypatch, tmp_path):
+    (tmp_path / "index.html").write_text('<script type="module" src="/assets/index-Neuf.js"></script>')
+    monkeypatch.setattr(api, "WEB", tmp_path)
+    cl, fetch = TestClient(api.creer(cfg)), {"sec-fetch-dest": "empty"}
+    lire = lambda **e: cl.get("/api/observations", headers=e)
+    for vieux in ({}, {"x-page": "index-Vieux.js"}):
+        r = lire(**fetch, **vieux)
+        assert r.status_code == 409 and "ancienne version" in r.json()["detail"]
+    for bon in ({**fetch, "x-page": "index-Neuf.js"}, {**fetch, "x-page": "dev"}, {}):
+        assert lire(**bon).status_code == 200

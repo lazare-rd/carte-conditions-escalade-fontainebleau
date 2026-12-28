@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import logging
+import socket
 import sys
 import threading
 
@@ -115,6 +116,10 @@ def main(argv=None):
 
             from .api import creer, verifier_interface
             verifier_interface()
+            with socket.socket() as c:
+                if c.connect_ex(("127.0.0.1", cfg["serveur"]["port"])) == 0:
+                    raise ValueError(f"le port {cfg['serveur']['port']} est déjà pris, sans doute par une ancienne application "
+                                     "restée ouverte : arrêtez-la (Ctrl+C dans son terminal), ou changez `serveur: port`")
             print(f"Application : http://127.0.0.1:{cfg['serveur']['port']}")
             app = creer(cfg, zone)
 
