@@ -30,6 +30,38 @@ Pour installer et utiliser l'application, voir le [README](../README.md).
     donc par rapport au nord vrai (la grille conique tourne de 8,7° ici) ; par ciel clair, le rayonnement vaut 0,99 (ICON-D2) et 1,01 (DMI)
     fois la théorie : pas de correction × 1,296 pour eux.
 
+## Pluie mesurée
+
+`bleau/meteo/mesures.py`. `archive.serie` remplace la pluie prévue par la pluie mesurée, heure par heure, pour tous les
+modèles, et l'indique dans `pluie_source` (0 prévue, 1 stations, 2 radar). Rien d'autre ne change dans le calcul.
+
+**Sources des stations** (Licence Ouverte 2.0), réunies dans `meteo/mesures/stations.csv`, 100 jours gardés :
+
+- Fichiers horaires par département (« données climatologiques de base »), sans clé, publiés une fois par jour. Leur nom
+  contient les deux dernières années : au 1er janvier, celui de l'année d'avant est essayé aussi.
+- API `DPPaquetObs/v2`, avec clé : mesure disponible 2 à 5 min après l'heure, sur 5 jours environ (constaté le 28/12/2026 ;
+  la documentation dit 24 h). Les fichiers publics complètent au-delà.
+
+**Fausses pluies :** 58 des 270 heures de pluie de Fontainebleau (octobre à décembre 2026) sont un seul basculement
+d'auget de 0,2 mm, isolé. Il est retiré s'il n'a plu ni à cette station l'heure d'avant ou d'après, ni ailleurs à une heure près.
+
+**Répartition :** en chaque maille, moyenne des stations (77 et 91, à 45 km au plus) pondérée par `1 / distance³`.
+
+Vérifié du 1/10 au 27/12/2026, en cachant tour à tour Fontainebleau, Milly, Nemours et Courdimanche, puis en comparant à
+leur mesure (runs AROME de 6 h en 6 h, verdict « sec » du score V0) :
+
+| Pluie utilisée | Verdict faux | dont « sec » à tort | Écart moyen sur 48 h |
+|---|---|---|---|
+| Prévue par AROME | 16,5 % | 8,7 % | 1,7 mm |
+| Mesurée par les autres stations | 9,8 % | 3,0 % | 0,8 mm |
+
+L'exposant 3 a été choisi sur cette même période, parmi d'autres méthodes (exposants 1 et 2, station la plus proche, correction
+d'AROME par les écarts aux stations) : le gain réel peut être un peu plus faible. Corriger AROME plutôt que le
+remplacer donnait 14 % de verdicts faux.
+
+**Température, humidité et vent ne sont pas corrigés.** Aux mêmes stations, corriger la température par l'erreur des 6 dernières
+heures la réduit de 0,8 à 0,6 ou 0,7 °C pendant 3 h, et n'apporte presque rien après 6 h.
+
 ## Couches de terrain
 
 Grille Lambert-93 à 25 m, GeoTIFF dans `donnees/terrain/<zone>/`. Sources IGN, Licence Ouverte 2.0 :

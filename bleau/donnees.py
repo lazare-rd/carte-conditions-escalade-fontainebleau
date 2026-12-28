@@ -39,7 +39,8 @@ CHAMPS_METEO = {
                                "2,5 km), copiée par Open-Meteo. La flèche montre où va le vent. "
                                "C'est lui que le modèle ramène au niveau du bloc."),
     "meteo_pluie": dict(nom="Pluie", unite="mm", dec=1, couleurs=BLEU, pas=1, zero=True,
-                        note=_MAILLE + " Cumul de l'heure qui se termine."),
+                        note="Cumul de l'heure qui se termine, par maille d'environ 2,5 km. Heures passées : pluie mesurée, si "
+                             "elle est connue. Sinon : pluie prévue."),
     "meteo_ssrd": dict(nom="Rayonnement solaire", unite="W/m²", dec=0, couleurs=ORANGE, pas=50, zero=True,
                        note=_MAILLE + " Moyenne de l'heure qui se termine."),
     "meteo_strd": dict(nom="Infrarouge du ciel", unite="W/m²", dec=0, couleurs=ORANGE, pas=10, zero=False,

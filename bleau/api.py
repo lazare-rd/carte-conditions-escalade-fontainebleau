@@ -1,6 +1,7 @@
 """API locale. À lancer avec `python -m bleau.cli servir` (127.0.0.1 uniquement)."""
 from __future__ import annotations
 
+import hashlib
 import re
 import subprocess
 import sys
@@ -20,10 +21,11 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import comparaison, config, coordonnees, donnees, grille, lieux, observations, rendu, simulation, terrain
 from .forcages import FACES
-from .meteo import archive, grib
+from .meteo import archive, grib, mesures
 from .physique import es_kpa, point_de_rosee
 
 WEB = config.RACINE / "web" / "dist"
+ORIGINES = {mesures.PREVUE: "prévue", mesures.STATIONS: "mesurée par les stations", mesures.RADAR: "mesurée par le radar"}
 
 
 class Lieu(BaseModel):
@@ -80,6 +82,13 @@ def _fin(journal, n=500) -> str:
     return journal.read().decode(errors="replace")[-n:]
 
 
+def _pluie_mesuree(serie, heures) -> list[dict]:
+    """Par heure affichée : heures mesurées sur les 48 dernières, dont par le radar."""
+    s = pd.Series(serie.pluie_source.values, index=pd.DatetimeIndex(serie.heure.values))
+    n = {c: (s >= v).rolling(48, min_periods=1).sum() for c, v in (("mesurees", mesures.STATIONS), ("radar", mesures.RADAR))}
+    return [{c: int(x[h]) for c, x in n.items()} for h in pd.DatetimeIndex(heures)]
+
+
 def creer(cfg=None, zone="pilote") -> FastAPI:
     cfg = cfg or config.charger()
     app = FastAPI(title="Conditions à Fontainebleau", docs_url=None, redoc_url=None)
@@ -120,7 +129,7 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
         return _serie(modele, _cle_serie(modele))
 
     def _cle_serie(modele):
-        return tuple((p.name, p.stat().st_mtime_ns) for p in archive.lister(cfg, modele))
+        return (*((p.name, p.stat().st_mtime_ns) for p in archive.lister(cfg, modele)), *mesures.empreinte_fichiers(cfg))
 
     @lru_cache(2 * n_modeles)
     def _catalogue(modele, _cle, heures):
@@ -164,7 +173,8 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
         x0, y0, x1, y1 = m["emprise"]
         lon, lat = Transformer.from_crs(m["crs"], 4326, always_xy=True).transform(
             [x0, x1, x1, x0], [y1, y1, y0, y0])
-        return {**m, "modele": modele, "version": f"{m['run']}-{m['calcule_le']}-{_cle_serie(modele)[-1][1]}",
+        donnees_lues = hashlib.sha1(repr(_cle_serie(modele)).encode()).hexdigest()[:12]
+        return {**m, "modele": modele, "version": f"{m['run']}-{m['calcule_le']}-{donnees_lues}",
                 "modeles": [{"id": i, "nom": n, "calcule": i in prets} for i, n in modeles.items()],
                 "coins": [[a, b] for a, b in zip(lon, lat)], "couches": list(catalogue(modele).values()),
                 "calcul": etat_calcul()}
@@ -226,6 +236,8 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
                 v = donnees.valeur_meteo(champ[0], s.lat.values, s.lon.values, lat, lon)
                 if couche == "meteo_strd" and bool(s.strd_estime.sel(heure=np.datetime64(m["heures"][k], "ns"))):
                     texte = "estimé, non fourni par le modèle"
+                elif couche == "meteo_pluie":
+                    texte = ORIGINES[int(s.pluie_source.sel(heure=np.datetime64(m["heures"][k], "ns")))]
         elif couche in donnees.CHAMPS_TERRAIN:
             if dedans:
                 v = float(champ_terrain(couche, vue)[int(i), int(j)])
@@ -268,6 +280,7 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
             "modele": {"id": modele, "nom": modeles[modele]}, "lat": lat, "lon": lon, "faces": list(FACES),
             "heures": [str(h)[:19] for h in d.heure.values],
             "par_face": faces,
+            "pluie_mesuree": _pluie_mesuree(s, d.heure.values),
             "fin_pluie": [[str(toutes[i])[:19] if i >= 0 else None for i in l] for l in eau["fin"][vues]], "incertain": d.incertain.values.tolist(),
             "verglas": p.verglas.values.tolist(),
             "meteo": {"t_arome": _liste(d.arome_t), "hr_arome": _liste(100 * d.arome_ea / es_kpa(d.arome_t)),

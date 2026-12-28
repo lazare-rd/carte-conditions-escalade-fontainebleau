@@ -52,11 +52,14 @@ function pourquoi(p: Point, k: number, f: number): string {
 /** Pluie reçue par la face depuis 48 h, part poussée par le vent et date. */
 function eauRecue(p: Point, k: number, f: number): string {
   const q = p.par_face, h = p.fin_pluie[k][f];
-  if (h == null) return "Pluie reçue en 48 h : aucune, ou des traces.";
+  const m = p.pluie_mesuree[k];
+  const origine = !m.mesurees ? " Pluie prévue, sans mesure."
+    : ` Pluie mesurée sur ${m.mesurees} h de ces 48 h${m.radar ? `, dont ${m.radar} h par le radar` : ""}${m.mesurees < 48 ? ", prévue sinon" : ""}.`;
+  if (h == null) return "Pluie reçue en 48 h : aucune, ou des traces." + origine;
   const vent = q.pluie_poussee[k][f] ?? 0, o = q.pluie_origine[k][f];
   return `Pluie reçue en 48 h : <strong>${nb(q.pluie_cumul[k][f], 2)} mm</strong>`
     + (o != null && vent >= 0.05 ? `, dont ${pc(vent)} poussés par un vent ${de(o).replace("de l'", "d'").replace("du ", "de ")}` : "")
-    + `. L'essentiel était tombé avant ${heureLongue(h)}.`;
+    + `. L'essentiel était tombé avant ${heureLongue(h)}.` + origine;
 }
 
 /** Une ligne par modèle, à l'heure k et sur la face f ; `couvert` : la prévision du modèle va jusque-là. */

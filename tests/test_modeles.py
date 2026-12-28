@@ -107,7 +107,7 @@ def _archiver(cfg, monkeypatch, **autres):
     for m in series:
         (d / f"{m}_20260212T06_openmeteo.nc").touch()
 
-    def serie(c, debut=None, fin=None, modele=archive.AROME):
+    def serie(c, debut=None, fin=None, modele=archive.AROME, mesures=True):
         if modele not in series:
             raise ValueError("Aucun run archivé")
         return series[modele]

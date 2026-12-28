@@ -20,6 +20,7 @@ export interface Etat {
 export interface Point {
   modele: { id: string; nom: string };
   lat: number; lon: number; faces: string[]; heures: string[]; par_face: ParFace;
+  pluie_mesuree: { mesurees: number; radar: number }[];
   fin_pluie: (string | null)[][]; incertain: boolean[][]; verglas: boolean[][];
   meteo: Record<"t_arome" | "hr_arome" | "f_foret" | "t" | "hr" | "rosee" | "pluie" | "pluie_sol" | "ssrd" | "strd", N[]>;
   vent: { arome: N[]; origine: N[]; local: N[]; origine_locale: N[]; f_relief: N[]; f_couvert: N[] };
