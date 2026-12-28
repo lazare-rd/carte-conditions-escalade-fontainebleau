@@ -25,6 +25,12 @@ def _verrou(cfg, nom="telechargement"):
     return f
 
 
+def _autres_modeles(cfg, jours):
+    from .meteo.modeles import completer
+    for modele, n in completer(cfg, jours).items():
+        print(f"{cfg['comparaison'][modele]['nom']} : {n if isinstance(n, str) else f'{n} run(s) ajoutés'}")
+
+
 def _tableau(ds, titre):
     print(titre)
     print(f"  {'variable':<8}{'unité':<8}{'min':>9}{'moyenne':>10}{'max':>9}   valeurs absentes")
@@ -51,6 +57,7 @@ def main(argv=None):
     i.add_argument("fichier")
     r = s.add_parser("resume", help="variables, unités, min/max d'un run ou de l'historique")
     r.add_argument("--run", help="fichier .nc ; par défaut le dernier run archivé")
+    r.add_argument("--modele", default=archive.AROME, help="autre modèle : nom d'un bloc de `comparaison`")
     g = s.add_parser("terrain", help="calcule les couches de terrain (une seule fois)")
     g.add_argument("--zone", choices=("pilote", "complete"), help="par défaut : `emprise` de config.yaml")
     g.add_argument("--estimer", action="store_true", help="affiche seulement le volume à télécharger")
@@ -73,6 +80,7 @@ def main(argv=None):
             with _verrou(cfg):
                 faits = telecharger_recents(cfg, jours=a.jours)
                 n = completer_vent100(cfg, a.jours)
+                _autres_modeles(cfg, a.jours)
             print(f"{len(faits)} run(s) récents dans l'archive, vent à 100 m ajouté à {n} run(s)")
             return 0 if faits else 1
         if a.cmd == "amorcer":
@@ -80,6 +88,7 @@ def main(argv=None):
             with _verrou(cfg):
                 print(amorcer(cfg, a.jours))
                 print(f"Vent à 100 m ajouté à {completer_vent100(cfg, a.jours)} run(s)")
+                _autres_modeles(cfg, a.jours)
         elif a.cmd == "importer":
             from .meteo.grib import importer
             runs = archive.lister(cfg)
@@ -141,13 +150,15 @@ def main(argv=None):
                 print(f"{nom:<5}{v:<9g}{e:<18}" + "".join(f"{x:>7.1f}" for x in d))
             print(f)
         elif a.cmd == "resume":
-            runs = archive.lister(cfg)
+            if a.modele not in (archive.AROME, *cfg["comparaison"]):
+                raise ValueError(f"Modèle inconnu : {a.modele}. Choix : {', '.join((archive.AROME, *cfg['comparaison']))}")
+            runs = archive.lister(cfg, a.modele)
             if not a.run and not runs:
                 raise ValueError("Aucun run archivé")
             ds = archive.lire(a.run or runs[-1])
             _tableau(ds, f"Run {ds.attrs['run']}Z — source {ds.attrs['source']}, "
                          f"infrarouge : {ds.attrs['strd_origine']}, {len(ds.heure)} échéances")
-            h = archive.serie(cfg)
+            h = archive.serie(cfg, modele=a.modele)
             _tableau(h, f"\nHistorique {h.heure.values[0]!s:.16} → {h.heure.values[-1]!s:.16} UTC "
                         f"({len(h.heure)} h, {len(runs)} runs)")
             m = h.attrs["heures_manquantes"]

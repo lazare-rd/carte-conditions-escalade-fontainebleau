@@ -27,6 +27,12 @@ export interface Point {
   terrain: { altitude: number; svf: number; couvert_local: number; type: string };
 }
 
+export interface AutreModele {
+  id: string; nom: string; motif: string | null;            // motif : pourquoi ce modèle ne peut pas être comparé
+  run?: string; couvert?: boolean[]; score?: N[][]; sechage?: N[][]; pluie_cumul?: N[][]; pluie?: N[];
+}
+export interface Comparaison { heures: string[]; modeles: AutreModele[] }
+
 export interface Observation {
   id: number; heure: string; lat: number; lon: number; face: string; etat: string; vent: string;
   adherence: N; note: string;

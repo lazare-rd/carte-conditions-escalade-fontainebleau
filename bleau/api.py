@@ -9,6 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -16,7 +17,7 @@ from pydantic import BaseModel
 from pyproj import Transformer
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import config, coordonnees, donnees, grille, observations, rendu, simulation, terrain
+from . import comparaison, config, coordonnees, donnees, grille, observations, rendu, simulation, terrain
 from .forcages import FACES
 from .meteo import archive, grib
 from .physique import es_kpa, point_de_rosee
@@ -77,8 +78,8 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
     def serie():
         return _serie(_cle_serie())
 
-    def _cle_serie():
-        return tuple((p.name, p.stat().st_mtime_ns) for p in archive.lister(cfg))
+    def _cle_serie(modele=archive.AROME):
+        return tuple((p.name, p.stat().st_mtime_ns) for p in archive.lister(cfg, modele))
 
     @lru_cache(2)
     def _catalogue(_cle, heures):
@@ -239,6 +240,27 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
             "seuil_sec": cfg["score"]["seuil_sec"],
             **{n: cfg["score"][n] for n in ("marge_rosee", "rosee_sec", "rosee_motif")},
         }
+
+    @lru_cache(8)
+    def _serie_autre(modele, _cle, heures):
+        return comparaison.serie(cfg, modele, pd.DatetimeIndex(heures))
+
+    @app.get("/api/comparaison")
+    def comparer(lat: float, lon: float):
+        """Le point avec chaque autre modèle, aux heures de la carte. Séparé de /api/point, qui reste rapide."""
+        localiser(lat, lon)
+        heures, r = resultat()[0]["heures"], []
+        for id_, m in cfg["comparaison"].items():
+            d = {"id": id_, "nom": m["nom"]}
+            try:
+                s, run = _serie_autre(id_, _cle_serie(id_), tuple(heures))
+                v = comparaison.simuler(cfg, s, couches(), lat, lon, pd.DatetimeIndex(heures))
+                d |= {"motif": None, "run": pd.Timestamp(run).isoformat(), "couvert": v.pop("couvert").tolist(),
+                      **{n: _liste(a) for n, a in v.items()}}
+            except ValueError as e:                  # un modèle absent n'empêche pas de lire les autres
+                d["motif"] = str(e)
+            r.append(d)
+        return {"heures": [h[:19] for h in heures], "modeles": r}
 
     @app.get("/api/observations")
     def lire_observations():

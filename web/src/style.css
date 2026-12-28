@@ -73,6 +73,8 @@ th, td { padding: 4px 6px; border-bottom: 1px solid var(--trait); vertical-align
 .faces .active { background: #e8f1fc; }
 .faces .active button { border-color: var(--accent); font-weight: 600; }
 .vent td:last-child { text-align: right; white-space: nowrap; }
+.modeles td:not(:first-child) { white-space: nowrap; }
+.modeles td[colspan] { white-space: normal; color: var(--gris); }
 .total td { font-weight: 600; }
 .total small { font-weight: 400; }
 .pourquoi { margin-top: 10px; }

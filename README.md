@@ -160,6 +160,7 @@ La fiche s'ouvre en 1 à 3 secondes :
 - **Pluie reçue en 48 h :** quantité tombée sur la face choisie, part poussée par le vent, d'où venait ce vent
   et heure à laquelle l'essentiel (90 %) était tombé. Une face peut rester mouillée à cause d'un vent de la veille, même s'il a tourné
   depuis. La courbe du même nom compare les cinq faces.
+- **Selon le modèle météo :** voir ci-dessous.
 - **Pourquoi ce vent :** du vent prévu à 100 m au vent sur la face, facteur par facteur. Relief : plus de 1
   sur une crête, 0,25 dans un creux abrité, avec la déviation du vent si elle atteint 5°. Arbres et hauteur :
   0,48 en terrain ouvert, 0,03 au minimum sous un couvert dense.
@@ -175,6 +176,25 @@ chacun : un rocher sec en plein été peut avoir un score de 1.
 |---|---|---|
 | Film d'eau | surface sans eau | surface mouillée (0,05 mm ou plus) |
 | Condensation | roche à 2 °C ou plus au-dessus du point de rosée | roche au point de rosée ou en dessous |
+
+### Comparer les modèles météo
+
+La carte suit AROME. Quelques secondes après l'ouverture de la fiche, le même point est aussi calculé avec deux autres modèles :
+
+| Modèle | Service | Maille | Prévision | Intérêt |
+|---|---|---|---|---|
+| ICON-D2 | allemand (DWD) | 2,1 km | 48 h | conçu indépendamment d'AROME |
+| HARMONIE DMI | danois (DMI) | 2 km | 60 h | de la même famille qu'AROME, donc moins indépendant |
+
+- **« Sec selon 2 modèles sur 3 »** : les modèles ne sont pas d'accord, la prévision est incertaine. S'ils sont d'accord, elle
+  est plus solide, pas certaine.
+- « Sec » a le même sens que dans la colonne « Séchage restant », pour la face choisie.
+- La pluie des dernières 48 h est celle que chaque modèle a prévue, pas une mesure.
+- Un modèle absent ou trop ancien est signalé dans sa ligne ; la carte et les autres modèles restent utilisables.
+
+`telecharger` et `amorcer` mettent ces modèles à jour. Il faut 72 h de passé : **sur une installation existante, le premier
+`telecharger` récupère 14 jours**, ce qui prend quelques minutes de plus. Pour retirer un modèle, supprimez son
+bloc dans `comparaison`, dans `config.yaml`.
 
 ## Noter ses observations
 
@@ -234,13 +254,13 @@ Ou en ligne de commande, suivi de `calculer` :
 | Commande | Effet |
 |---|---|
 | `servir` | lance l'application |
-| `telecharger` | dernière prévision Météo-France, et début des précédentes |
+| `telecharger` | dernière prévision Météo-France, début des précédentes, et runs manquants des autres modèles |
 | `telecharger --jours 14` | historique depuis Météo-France : plus précis qu'`amorcer`, mais 12 Go et environ 20 minutes |
 | `amorcer` | historique depuis Open-Meteo, léger ; l'infrarouge du ciel est alors estimé |
 | `calculer` | cartes horaires ; `--tout` pour repartir de zéro |
 | `importer fichier` | ajoute un GRIB |
 | `evaluer` | compare vos observations aux scores V1 et V0 |
-| `resume` | contenu et valeurs extrêmes des données météo |
+| `resume` | contenu et valeurs extrêmes des données météo ; `--modele icond2` ou `dmi` pour un autre modèle |
 | `terrain` | couches de terrain, avec images de contrôle |
 | `vent` | refait les couches de vent après un changement de réglage, avec une image ; sans téléchargement |
 | `sechage` | durées de séchage selon le vent, l'humidité, la quantité d'eau et la température |
@@ -315,4 +335,5 @@ et Apremont), puis lancez `terrain` (1 minute) et `calculer` (moins d'une minute
 ## Données et licences
 
 - Prévisions : Météo-France, AROME (Licence Ouverte 2.0) ; historique via Open-Meteo (CC BY 4.0).
+- Modèles comparés : ICON-D2 (Deutscher Wetterdienst) et HARMONIE-AROME (Danmarks Meteorologiske Institut), via Open-Meteo (CC BY 4.0).
 - Relief, forêt et fond de carte : IGN, Géoplateforme (Licence Ouverte 2.0).

@@ -2,7 +2,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import "./style.css";
 import * as maplibregl from "maplibre-gl";
 import urlWorker from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { appel, heureLongue, jour, heureSeule, nb, type Couche, type Etat, type N, type Observation, type Point } from "./api";
+import { appel, heureLongue, jour, heureSeule, nb, type Comparaison, type Couche, type Etat, type N, type Observation, type Point } from "./api";
 import { afficher, NOMS, type Choix } from "./panneau";
 
 maplibregl.setWorkerUrl(urlWorker);
@@ -27,7 +27,7 @@ const carte = new maplibregl.Map({
     version: 8,
     sources: { plan: {
       type: "raster", tiles: [tuiles("GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2", "image/png")], tileSize: 256, maxzoom: 18,
-      attribution: "Fond, relief et forêt © IGN – Géoplateforme (Licence Ouverte 2.0) | Météo : Météo-France AROME, Open-Meteo (CC BY 4.0)" } },
+      attribution: "Fond, relief et forêt © IGN – Géoplateforme (Licence Ouverte 2.0) | Météo : Météo-France AROME, DWD ICON-D2, DMI HARMONIE, Open-Meteo (CC BY 4.0)" } },
     layers: [{ id: "plan", type: "raster", source: "plan" }],
   },
 });
@@ -177,6 +177,7 @@ async function placer(lat: number, lon: number) {
     const f = etat.faces.indexOf(vue.value);
     choix = { point, k, face: f >= 0 ? f : choix?.face ?? 3, version: etat.version };
     dessinerPanneau();
+    void comparer(lat, lon, moi);
   } catch (e) {
     if (moi !== demande) return;
     erreur.textContent = (e as Error).message;
@@ -185,6 +186,14 @@ async function placer(lat: number, lon: number) {
   } finally {
     if (moi === demande) document.body.classList.remove("attente");
   }
+}
+
+/** Les autres modèles arrivent après la fiche, sans la retarder ni l'empêcher de s'ouvrir. */
+async function comparer(lat: number, lon: number, moi: number) {
+  const r = await appel<Comparaison>(`/api/comparaison?lat=${lat}&lon=${lon}`).catch((e: Error) => e.message);
+  if (moi !== demande || !choix) return;
+  choix.comparaison = r;
+  dessinerPanneau();
 }
 
 function preparerTemps() {

@@ -19,6 +19,17 @@ Pour installer et utiliser l'application, voir le [README](../README.md).
   `telecharger` et `amorcer`, l'ajoute aux runs archivés des 14 derniers jours qui ne l'ont pas.
   Comparé au HP1 d'origine (run du 27/12/2026 03 h, échéances 0 et 3 h) : écart d'au plus 0,06 m/s, l'arrondi.
 
+- **Autres modèles** (`bleau/meteo/modeles.py`, section `comparaison` de `config.yaml`) : ICON-D2 et HARMONIE DMI, même
+  bucket. Archivés à part (`icond2_*.nc`, `dmi_*.nc`), sur la grille d'AROME : interpolation linéaire entre les trois mailles
+  voisines (Delaunay), poids gardés dans `meteo/maillage_*.npz`. Le vent est interpolé en composantes.
+  - ICON-D2 : grille triangulaire native depuis le 30/11/2026 (l'ancienne grille régulière n'est plus alimentée). Vent à
+    100 m = moyenne de 80 et 120 m ; rayonnement = direct + diffus.
+  - Infrarouge toujours estimé (voir « Conventions »), alors qu'AROME fournit le sien par `telecharger` : une petite
+    part des écarts entre modèles vient de là.
+  - Vérifié sur 76 runs (12/10 au 26/12/2026, un point) : la direction du vent à 100 m du DMI s'écarte de −0,5° ± 1° de celle d'AROME,
+    donc par rapport au nord vrai (la grille conique tourne de 8,7° ici) ; par ciel clair, le rayonnement vaut 0,99 (ICON-D2) et 1,01 (DMI)
+    fois la théorie : pas de correction × 1,296 pour eux.
+
 ## Couches de terrain
 
 Grille Lambert-93 à 25 m, GeoTIFF dans `donnees/terrain/<zone>/`. Sources IGN, Licence Ouverte 2.0 :
@@ -179,6 +190,8 @@ par run et 135 Mo par état. Sur la zone pilote : 35 s.
   couches (nom, unité, échelle, vues) et `/api/valeur` lit celle du curseur, avec le score.
 - Le graphique « Ce qui gêne » affiche `1 − sec_film` et `1 − sec_cond`. L'API et `evaluation.csv` gardent les parts sèches (1 = sec).
 - Point : la simulation est refaite à la demande (1 à 3 s) pour donner toutes les composantes.
+- `/api/comparaison` (`bleau/comparaison.py`) refait cette simulation avec chaque autre modèle, sur 16 jours de passé au plus.
+  Pas de moyenne entre modèles : « sec ou trempé » deviendrait « un peu humide ». Une erreur reste dans la ligne du modèle.
 - Import d'un GRIB par l'interface : 500 Mo au plus, puis recalcul des cartes.
 
 ## Conventions
