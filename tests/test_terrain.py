@@ -102,6 +102,7 @@ def test_chaine_et_reprise(cfg, monkeypatch):
     assert c["f_relief"].shape == (24, 40, 80) and abs(c["f_relief"] - 1).max() < 0.02
     hiver, ete = c["couvert_hiver"][:, 2].mean(), c["couvert_ete"][:, 2].mean()
     assert ete < hiver < 0.2 and c["couvert_ete"][12, -3].mean() == pytest.approx(0.482, abs=0.005)
+    assert c["pente_hiver"].shape == (24, 40, 80) and c["pente_hiver"].max() < 0.02
     assert "sans feuilles pour 2 dalles sur 2" in (d / "vol_lidar.txt").read_text()
     # Réglage changé : refusé tant que les couches ne sont pas refaites, sans rien retélécharger.
     cfg["vent"]["relief"]["abri"] = 0.3

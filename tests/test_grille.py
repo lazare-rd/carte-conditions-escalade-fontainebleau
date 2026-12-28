@@ -22,6 +22,7 @@ def monde(cfg, monkeypatch):
     c["f_relief"], c["deviation"] = g.uniform(0.3, 1.5, (24, 8, 12)), g.uniform(-20, 20, (24, 8, 12))
     c["couvert_ete"] = g.uniform(0.03, 0.2, (24, 8, 12))
     c["couvert_hiver"] = c["couvert_ete"] * 2
+    c["pente_hiver"], c["pente_ete"] = g.uniform(0, 0.4, (24, 8, 12)), g.uniform(0, 0.2, (24, 8, 12))
     c["type"] = g.integers(0, 4, (8, 12)).astype("uint8")
     c["altitude"] = g.uniform(70, 140, (8, 12))
     c["svf"] = terrain.ciel_visible(c["horizon"])

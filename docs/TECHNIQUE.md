@@ -46,8 +46,9 @@ en WFS. Sur 500 × 500 m, la fraction couverte à 1 m s'écarte d'au plus 0,03 d
 | `type` | 0 ouvert, 1 feuillu, 2 résineux, 3 mixte |
 | `f_relief`, `deviation` | 24 bandes (tous les 15°) : facteur du relief et déviation du vent en degrés |
 | `couvert_hiver`, `couvert_ete` | 24 bandes : vent à 1,5 m / vent à 100 m selon les arbres |
+| `pente_hiver`, `pente_ete` | 24 bandes : vent poussé entre les arbres par la pente / vent à 100 m |
 
-`sources_vent.npz` garde à 10 m ce dont ces quatre couches dépendent : la commande `vent` les refait sans
+`sources_vent.npz` garde à 10 m ce dont ces six couches dépendent : la commande `vent` les refait sans
 télécharger. `vol_lidar.txt` dit si le vol LiDAR était sans feuilles. Constaté le 27/12/2026 : tous les vols sur la zone datent
 du 27/01 au 20/03/2024, donc sans feuilles. Sur la zone pilote, la fraction couverte médiane des feuillus
 (0,88) reste supérieure à celle des résineux (0,83) : la sous-estimation semble limitée.
@@ -123,7 +124,7 @@ estimation ; aucune mesure d'hiver n'a été trouvée.
 
 ### Vent sur une face
 
-    vent = AROME à 100 m × relief × couvert × face        (jamais moins de 0,2 m/s)
+    vent = AROME à 100 m × √((relief × couvert)² + pente²) × face        (jamais moins de 0,2 m/s)
 
 `bleau/vent.py`. On part de 100 m car le vent à 10 m contient déjà la rugosité moyenne de la maille : la forêt
 serait comptée deux fois. Si ce niveau manque sur les 14 derniers jours, le calcul s'arrête.
@@ -146,11 +147,25 @@ l'abri, la déviation est ramenée à zéro : la théorie n'y dit rien.
 logarithmique ouvert (0,48) pour `fc` entre 0,1 et 0,5, plancher 0,03. Puis relaxation dans le sens du vent : longueur
 `2·Lc` en forêt (`Lc = h / (0,2·PAI)`, 20 à 200 m), `4·h_amont` en terrain ouvert.
 
-**Saison :** les cartes d'hiver et d'été sont mélangées à la date (moyenne géométrique, feuilles en avril et en novembre comme pour le soleil).
+**Pente au vent, sous les arbres.** Une colline crée une différence de pression qui pousse l'air entre les troncs. Le vent y est
+le plus fort sur la pente au vent, avant la crête, alors que `relief × couvert` ne fait que multiplier un vent presque nul :
+
+    s_p = pression · FFT⁻¹[ FFT(z) · exp(−20 m · |k|) · (k·u)² / |k| ]
+    d(u²)/dx + 2 u² / Lc = 2 · ds_p/dx                     pente = (1 − w) · √max(u², 0)
+
+`s_p` est le même gain que `s`, sans l'amplification `A`. La seconde équation équilibre pression, frein du feuillage (`Lc`
+ci-dessus, Finnigan et Belcher 2004) et inertie de l'air (Poggi et al. 2008, connus par leurs résumés). Hors forêt et sur les pentes
+sous le vent, `pente` vaut 0 ; le vent obtenu ne dépasse pas celui du terrain ouvert au même endroit (0,48 × `F_lin`).
+La théorie suppose des collines basses et larges, et rien n'a été mesuré ici : `pression` (1 par défaut) est à caler.
+
+**Saison :** les cartes d'hiver et d'été sont mélangées à la date (moyenne géométrique pour le couvert, moyenne des carrés pour la pente ; feuilles en avril et en novembre comme pour le soleil).
 
 Mesuré sur la zone pilote : relief de 0,25 à 1,37 (1er et 99e centiles), déviation médiane 1°, 95e centile 7,5°.
 Interpoler entre deux directions coûte moins de 0,02 sur chaque facteur (95e centile). Avec 8 m/s à 100 m, vent
 d'ouest, médiane avant la face : feuillus 1,0 m/s en hiver et 0,3 en été, résineux 0,3, terrain ouvert 3,4.
+Ces médianes portent sur `relief × couvert` seul. Avec `pente`, en forêt dense, en hiver et selon la direction du vent : de 0,3 à 1,2-1,4 m/s sur
+les pentes au vent de 5 à 10°, à 1,8-2,1 au-delà ; écart de 0,1 m/s au plus sur le plat et sous le vent. Sur un bloc d'Apremont, du 14 au 30/12/2026
+(humidité médiane 94 %), le séchage après une averse par vent de sud passe de 8 à 3 h à 87 % d'humidité, mais de 15 à 13 h à 92 %.
 
 ### Pluie sur une face
 

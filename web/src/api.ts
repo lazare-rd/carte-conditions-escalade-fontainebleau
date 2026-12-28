@@ -22,7 +22,7 @@ export interface Point {
   lat: number; lon: number; faces: string[]; heures: string[]; par_face: ParFace;
   fin_pluie: (string | null)[][]; incertain: boolean[][]; verglas: boolean[][];
   meteo: Record<"t_arome" | "hr_arome" | "f_foret" | "t" | "hr" | "rosee" | "pluie" | "pluie_sol" | "ssrd" | "strd", N[]>;
-  vent: { arome: N[]; origine: N[]; local: N[]; origine_locale: N[]; f_relief: N[]; f_couvert: N[] };
+  vent: { arome: N[]; origine: N[]; local: N[]; origine_locale: N[]; f_relief: N[]; f_couvert: N[]; f_pente: N[] };
   soleil: { visible: (boolean | null)[]; tau_direct: N[]; tau_diffus: N[] };
   score_v0: N[]; seuil_sec: number;
   marge_rosee: number; rosee_sec: number; rosee_motif: number;

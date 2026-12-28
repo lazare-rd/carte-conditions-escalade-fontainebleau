@@ -123,22 +123,30 @@ def couvert_vent(lieu, origine, date):
     return hiver ** (1 - f) * ete ** f
 
 
+def facteur_pente(lieu, origine, date, base):
+    """Gain (1 ou plus) dû au vent que la pente pousse entre les arbres ; base : relief x couvert."""
+    f = feuillage(date)
+    hiver, ete = (interpoler_direction(lieu[n], origine) for n in ("pente_hiver", "pente_ete"))
+    return np.sqrt(1 + ((1 - f) * hiver ** 2 + f * ete ** 2) / base ** 2)
+
+
 def vent(u100, v100, lieu, date, cfg) -> dict:
-    """Vent au niveau de chaque face, avec chaque facteur. Voir vent.py pour le relief et le couvert."""
+    """Vent au niveau de chaque face, avec chaque facteur. Voir vent.py pour le relief, le couvert et la pente."""
     p = cfg["vent"]
     vitesse = np.hypot(u100, v100)
     origine = np.degrees(np.arctan2(-np.asarray(u100), -np.asarray(v100))) % 360
     f_relief = interpoler_direction(lieu["f_relief"], origine)
     f_couvert = couvert_vent(lieu, origine, date)
     locale = (origine + interpoler_direction(lieu["deviation"], origine)) % 360
-    site = vitesse * f_relief * f_couvert
+    f_pente = facteur_pente(lieu, origine, date, f_relief * f_couvert)
+    site = vitesse * f_relief * f_couvert * f_pente
     angle = ecart_angle(locale[None], AZIMUT_FACE[1:, None])
     f_face = np.empty((5, len(vitesse)))
     f_face[0] = p["face_dessus"]
     f_face[1:] = np.interp(angle, [0, 90, 180], [p["face_au_vent"], p["face_cote"], p["face_sous_vent"]])
     return {"u_loc": np.maximum(p["u_min"], site * f_face), "u_site": site, "origine": origine,
             "origine_locale": locale, "vitesse": vitesse, "f_relief": f_relief, "f_couvert": f_couvert,
-            "f_face": f_face}
+            "f_pente": f_pente, "f_face": f_face}
 
 
 # --- Pluie --------------------------------------------------------------------
