@@ -61,7 +61,7 @@ def test_deviation_change_la_face_exposee():
     assert v["origine"][0] == pytest.approx(270) and v["origine_locale"][0] == pytest.approx(310)
     u = v["u_loc"][:, 0]
     assert u[NORD] > u[SUD] and u[OUEST] > u[NORD]
-    p = fo.pluie_faces(np.array([2.0]), v, CFG)[:, 0]
+    p = fo.pluie_faces(np.array([2.0]), 0.2, v, CFG)[:, 0]
     assert p[NORD] > p[SUD] == pytest.approx(0.4)
 
 
@@ -145,9 +145,19 @@ def test_interception_conserve_l_eau():
 
 
 def test_pluie_battante():
-    p = fo.pluie_faces(np.array([2.0]), vent_de(270), CFG)[:, 0]
-    assert p[DESSUS] == 2 and p[EST] == pytest.approx(0.4) == p[NORD]
-    assert p[OUEST] == pytest.approx(0.222 * 5 * OUVERT * 2**0.88 + 0.4)
+    p, c = np.array([2.0]), CFG["pluie"]["capture"]
+    r = fo.pluie_faces(p, fo.derive(p, lieu(), HIVER, CFG), vent_de(270), CFG)[:, 0]
+    assert r[DESSUS] == 2 and r[EST] == pytest.approx(0.4) == r[NORD]
+    assert r[OUEST] == pytest.approx(c * 0.222 * 5 * OUVERT * 2**0.88 + 0.4)      # sans arbres : formule de Lacy
+
+
+def test_derive_des_gouttes_sous_les_arbres():
+    d = lambda pluie, date=HIVER, **l: fo.derive(np.array([pluie]), lieu(**l), date, CFG)[0]
+    feuillu = dict(local=1.0, type_=terrain.FEUILLU)
+    assert d(0.2) > d(2.0) > d(20.0)                                # la bruine dérive plus que l'averse
+    assert d(0.5) > d(0.5, **feuillu) > d(0.5, ETE, **feuillu) > CFG["pluie"]["derive_egouttage"]
+    assert d(0.5, local=1.0, type_=terrain.RESINEUX) == d(0.5, ETE, local=1.0, type_=terrain.RESINEUX)
+    assert np.isfinite(d(0.0))
 
 
 # --- Chaîne complète sur un point ---
@@ -179,6 +189,21 @@ def test_point_mouille_puis_sec():
     k = np.flatnonzero(r > 0)[-1]
     assert 0 < r[k] <= 1 or np.isnan(r).any()
     assert (ds.W <= P.Wmax + 1e-12).all() and (ds.score_v0[4] == 0)
+
+
+def test_pluie_recue_par_face():
+    """Averse par vent d'ouest, puis vent de sud : l'origine reste celle du vent pendant la pluie."""
+    s = _serie(72)
+    s["u100"][10:], s["v100"][10:] = 0.0, 10.0
+    ds = simulation.simuler_point(CFG, s, _couches(lieu()), 48.42, 2.62)
+    r = simulation.pluie_recue(ds, CFG)
+    k = 30
+    np.testing.assert_allclose(r["cumul"][k], ds.pluie_face[1:k + 1].sum("heure"))
+    assert r["cumul"][k, OUEST] > r["cumul"][k, SUD] == pytest.approx(0.2 * 6)
+    assert r["origine"][k, OUEST] == pytest.approx(270) and np.isnan(r["origine"][k, SUD])
+    assert r["poussee"][k, OUEST] == pytest.approx(1 - 1.2 / r["cumul"][k, OUEST]) and r["poussee"][k, SUD] < 1e-9
+    assert (r["fin"][k] == 4).all() and (r["fin"][2] == -1).all()
+    assert (r["fin"][60] == -1).all() and (r["cumul"][60] < 1e-9).all()      # plus de 48 h après
 
 
 def test_point_hors_zone_et_serie_trouee():

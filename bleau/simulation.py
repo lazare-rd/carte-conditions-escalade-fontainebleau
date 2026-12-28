@@ -30,11 +30,11 @@ def lieu_au_point(couches, x, y) -> dict:
 
 
 def etat_initial(depart, t_air, p, faces=5):
-    """(4, faces, points) : roche à la température de l'air, sèche ou saturée."""
-    e = np.zeros((4, faces, len(t_air)))
+    """(3, faces, points) : roche à la température de l'air, sèche ou couverte d'eau."""
+    e = np.zeros((3, faces, len(t_air)))
     e[0], e[1] = t_air, t_air
     if depart == "sature":
-        e[2], e[3] = p.Wmax, p.Mmax
+        e[2] = p.Wmax
     return e
 
 
@@ -49,7 +49,7 @@ def forcer(k, met, heures, lieu, lat, lon, reservoir, cfg):
     evap = fo.penman(t, m("ea"), np.hypot(m("u10"), m("v10")), ssrd, strd)   # formule établie pour 10 m
     sol, reservoir = fo.sous_couvert(met["pluie"][k], reservoir, evap, lieu, h, cfg)
     return {**v, **{n: r[n] for n in ("sw", "direct_normal", "tau_direct", "tau_diffus", "soleil_visible")},
-            "lw": fo.infrarouge(strd, t, lieu), "pluie_sol": sol, "pluie": fo.pluie_faces(sol, v, cfg),
+            "lw": fo.infrarouge(strd, t, lieu), "pluie_sol": sol, "pluie": fo.pluie_faces(sol, fo.derive(met["pluie"][k], lieu, h, cfg), v, cfg),
             "hauteur": haut, "azimut": azi}, reservoir
 
 
@@ -78,6 +78,29 @@ def _temps_restant(sec, dt_h):
     return r
 
 
+def pluie_recue(ds, cfg, duree=48, seuil=0.01) -> dict:
+    """D'où vient l'eau de chaque face, sur les `duree` heures qui finissent à chaque heure de ds.
+
+    Tableaux (heures, faces) : cumul (mm), poussee (part de ce cumul amenée par le vent, 0 à 1), origine
+    (provenance du vent local, pondérée par la pluie poussée) et fin (indice de l'heure où 90 % du cumul
+    est tombé : une trace tardive ne compte pas). NaN, ou -1 pour fin, quand le cumul est sous le seuil.
+    """
+    pluie = np.nan_to_num(ds.pluie_face.values)
+    ruis = np.array([1.0] + [cfg["pluie"]["ruissellement"]] * 4)
+    poussee = np.maximum(0, pluie - ruis * np.nan_to_num(ds.pluie_sol.values)[:, None])
+    a = np.radians(np.nan_to_num(ds.origine_locale.values))[:, None]
+    somme = lambda v: pd.DataFrame(v).rolling(duree, min_periods=1).sum().values
+    cumul, vent = somme(pluie), somme(poussee)
+    origine = np.degrees(np.arctan2(somme(poussee * np.sin(a)), somme(poussee * np.cos(a)))) % 360
+    assez, fin = cumul >= seuil, np.full(cumul.shape, -1)
+    for k in range(len(pluie)):
+        d = max(0, k + 1 - duree)
+        fin[k] = d + (np.cumsum(pluie[d:k + 1], 0) >= 0.9 * cumul[k] - 1e-9).argmax(0)
+    return {"cumul": cumul, "poussee": np.where(assez, vent / np.where(assez, cumul, 1), np.nan),
+            "origine": np.where(assez & (vent >= seuil), origine, np.nan),
+            "fin": np.where(assez, fin, -1)}
+
+
 def simuler_point(cfg, serie: xr.Dataset, couches, lat, lon, n_pas=None, **change) -> xr.Dataset:
     """Simulation complète d'un point, deux départs, sorties horaires par face.
 
@@ -98,13 +121,13 @@ def simuler_point(cfg, serie: xr.Dataset, couches, lat, lon, n_pas=None, **chang
     p, s = rocher.parametres(cfg, **change), rocher.parametres_score(cfg)
     n_pas = n_pas or round(3600 / cfg["rocher"]["pas_s"])
     seuil, nh = cfg["score"]["seuil_sec"], len(heures)
-    etats = np.empty((2, nh, 4, 5))
-    comp = np.empty((2, nh, 5, 3))
+    etats = np.empty((2, nh, 3, 5))
+    comp = np.empty((2, nh, 5, 2))
     sec = np.empty((2, (nh - 1) * n_pas + 1, 5), bool)
     par_heure = []
 
     def lire(d, e, j, ea_pa):
-        c = np.array([rocher.composantes(e[0, f, 0], e[2, f, 0], e[3, f, 0], ea_pa, p, s) for f in range(5)])
+        c = np.array([rocher.composantes(e[0, f, 0], e[2, f, 0], ea_pa, s) for f in range(5)])
         sec[d, j] = [rocher.est_sec(*v, s, seuil) for v in c]
         return c
 
@@ -125,7 +148,7 @@ def simuler_point(cfg, serie: xr.Dataset, couches, lat, lon, n_pas=None, **chang
                     e[:, i, 0] = rocher.pas(
                         *e[:, i, 0], f["sw"][i, 0], f["lw"][i, 0], (b[0]["t"][0] + b[1]["t"][0]) / 2,
                         (b[0]["ea"][0] + b[1]["ea"][0]) * 500, f["u_loc"][i, 0], f["pluie"][i, 0],
-                        3600 / n_pas, p)[:4]
+                        3600 / n_pas, p)[:3]
                 c = lire(d, e, (k - 1) * n_pas + j + 1, b[1]["ea"][0] * 1000)
         for d in range(2):
             etats[d, k] = courant[d][:, :, 0]
@@ -133,11 +156,11 @@ def simuler_point(cfg, serie: xr.Dataset, couches, lat, lon, n_pas=None, **chang
 
     ds = xr.Dataset(coords={"depart": list(DEPARTS), "heure": heures, "face": list(fo.FACES)})
     dims = ("depart", "heure", "face")
-    for i, n in enumerate(("Ts", "Td", "W", "M")):
+    for i, n in enumerate(("Ts", "Td", "W")):
         ds[n] = (dims, etats[:, :, i])
-    for i, n in enumerate(("sec_film", "sec_interne", "sec_cond")):
+    for i, n in enumerate(("sec_film", "sec_cond")):
         ds[n] = (dims, comp[..., i])
-    ds["score"] = ds.sec_film * ds.sec_interne * ds.sec_cond
+    ds["score"] = ds.sec_film * ds.sec_cond
     ds["score_min"], ds["score_max"] = ds.score.min("depart"), ds.score.max("depart")
     ds["incertain"] = ds.score_max - ds.score_min > cfg["score"]["seuil_incertain"]
     ds["verglas"] = (ds.Ts < 0) & (ds.W > 0)

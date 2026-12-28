@@ -16,10 +16,9 @@ function relief(f: N, avant: N, apres: N): string {
 const pc = (v: N | undefined) => (v == null ? "–" : `${Math.round(v * 100)} %`);
 
 function etatFace(p: Point, k: number, f: number): string {
-  const v = (n: "sec_film" | "sec_interne" | "sec_cond") => p.par_face[n][k][f] ?? 1;
+  const v = (n: "sec_film" | "sec_cond") => p.par_face[n][k][f] ?? 1;
   const mots: string[] = [];
   if (v("sec_film") < 0.5) mots.push("mouillé");
-  else if (v("sec_interne") < p.seuil_sec) mots.push("humide à cœur");
   const ecart = v("sec_cond") * p.marge_rosee;
   if (ecart < p.rosee_motif) mots.push("condensation");
   else if (ecart < p.rosee_sec) mots.push("proche de la condensation");
@@ -41,15 +40,24 @@ function pourquoi(p: Point, k: number, f: number): string {
   const presDeRosee = a("sec_cond") * p.marge_rosee < p.rosee_sec;
   const causes: [number, string][] = [
     [a("sec_film"), `un film d'eau de ${nb(a("W"), 2)} mm couvre la surface`],
-    [a("sec_interne"), `le grès est encore gorgé d'eau sous la surface (${nb(a("M"), 2)} mm)`],
     [a("sec_cond"), `la roche (${nb(a("Ts"))} °C) est ${presDeRosee ? "au point de rosée ou presque" : "proche du point de rosée"} (${nb(p.meteo.rosee[k])} °C) : ${
       presDeRosee ? "elle condense ou ne sèche pas" : "elle peut être grasse"}`],
   ];
   const limites = causes.filter(([v]) => v < 0.9).sort((x, y) => x[0] - y[0]).map(([, t]) => t);
-  const humide = Math.min(a("sec_film"), a("sec_interne")) < p.seuil_sec || presDeRosee;
+  const humide = a("sec_film") < p.seuil_sec || presDeRosee;
   const avis = humide ? "Rocher pas encore sec, ne grimpez pas" : s >= 0.7 ? "Bonnes conditions" : s >= 0.4 ? "Conditions moyennes" : "Mauvaises conditions";
   return `<strong>${avis} (score ${nb(s, 2)})</strong> : ` +
-    (limites.length ? limites.slice(0, 3).join(" ; ") : "rocher sec, loin du point de rosée") + ".";
+    (limites.length ? limites.join(" ; ") : "rocher sec, loin du point de rosée") + ".";
+}
+
+/** Pluie reçue par la face depuis 48 h, part poussée par le vent et date. */
+function eauRecue(p: Point, k: number, f: number): string {
+  const q = p.par_face, h = p.fin_pluie[k][f];
+  if (h == null) return "Pluie reçue en 48 h : aucune, ou des traces.";
+  const vent = q.pluie_poussee[k][f] ?? 0, o = q.pluie_origine[k][f];
+  return `Pluie reçue en 48 h : <strong>${nb(q.pluie_cumul[k][f], 2)} mm</strong>`
+    + (o != null && vent >= 0.05 ? `, dont ${pc(vent)} poussés par un vent ${de(o).replace("de l'", "d'").replace("du ", "de ")}` : "")
+    + `. L'essentiel était tombé avant ${heureLongue(h)}.`;
 }
 
 export interface Choix { point: Point; k: number; face: number; version: string }
@@ -70,6 +78,7 @@ export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>)
         <td>${etatFace(p, k, i)}</td><td>${sechage(p, k, i)}</td></tr>`).join("")}
     </tbody></table>
     <p class="pourquoi">Face ${NOMS[p.faces[f]].toLowerCase()}. ${pourquoi(p, k, f)}</p>
+    <p class="eau">${eauRecue(p, k, f)}</p>
     <p class="v0">Score simple sans terrain (V0) : ${nb(p.score_v0[k], 2)}</p>
     <button class="noter">Noter ce que j'ai vu ici</button>
     <div id="graphes-score"></div>
@@ -109,10 +118,10 @@ export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>)
   ajouter("#graphes-score", "Score par face", "0 à 1", parFace("score"), { min: 0, max: 1, decimales: 2 });
   ajouter("#graphes-score", `Composantes, face ${nomFace}`, "0 = rien, 1 = au maximum", [
     { nom: "Film d'eau", couleur: TEINTES[0], valeurs: gene(col("sec_film")) },
-    { nom: "Eau interne", couleur: TEINTES[1], valeurs: gene(col("sec_interne")) },
     { nom: "Condensation", couleur: TEINTES[2], valeurs: gene(col("sec_cond")) },
   ], { min: 0, max: 1, decimales: 2 });
-  ajouter("#graphes-score", "Film d'eau par face", "mm", parFace("W"), { min: 0, max: 0.1, decimales: 3 });
+  ajouter("#graphes-score", "Film d'eau par face", "mm", parFace("W"), { min: 0, max: 0.2, decimales: 3 });
+  ajouter("#graphes-score", "Pluie reçue par face en 48 h", "mm", parFace("pluie_cumul"), { min: 0, decimales: 2 });
   ajouter("#graphes-score", "Température de surface par face", "°C", [
     ...parFace("Ts"), { nom: "Point de rosée", couleur: "#191919", valeurs: p.meteo.rosee, tirets: true }]);
   ajouter("#graphes-vent", `Vent, face ${nomFace}`, "m/s", [

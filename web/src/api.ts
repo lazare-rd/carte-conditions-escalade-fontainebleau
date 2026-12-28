@@ -1,7 +1,7 @@
 export type N = number | null;
 export type ParFace = Record<
-  "Ts" | "W" | "M" | "sec_film" | "sec_interne" | "sec_cond" | "soleil" | "vent" |
-  "f_face" | "pluie" | "score" | "score_max" | "sechage", N[][]>;
+  "Ts" | "W" | "sec_film" | "sec_cond" | "soleil" | "vent" |
+  "f_face" | "pluie" | "pluie_cumul" | "pluie_poussee" | "pluie_origine" | "score" | "score_max" | "sechage", N[][]>;
 
 export interface Couche {
   id: string; groupe: string; nom: string; unite: string; dec: number; note: string;
@@ -18,7 +18,7 @@ export interface Etat {
 
 export interface Point {
   lat: number; lon: number; faces: string[]; heures: string[]; par_face: ParFace;
-  incertain: boolean[][]; verglas: boolean[][];
+  fin_pluie: (string | null)[][]; incertain: boolean[][]; verglas: boolean[][];
   meteo: Record<"t_arome" | "hr_arome" | "f_foret" | "t" | "hr" | "rosee" | "pluie" | "pluie_sol" | "ssrd" | "strd", N[]>;
   vent: { arome: N[]; origine: N[]; local: N[]; origine_locale: N[]; f_relief: N[]; f_couvert: N[] };
   soleil: { visible: (boolean | null)[]; tau_direct: N[]; tau_diffus: N[] };

@@ -76,7 +76,7 @@ def test_reprise_refusee_si_meteo_ou_parametres_changent(cfg, monde):
     s.t2m[5] += 1                                                    # passé corrigé
     assert grille.calculer(cfg)["repris_de"] is None
     assert grille.calculer(cfg)["repris_de"] is not None
-    cfg["rocher"]["Wmax"] = 0.2
+    cfg["rocher"]["Wmax"] = 0.3
     assert grille.calculer(cfg)["repris_de"] is None
 
 

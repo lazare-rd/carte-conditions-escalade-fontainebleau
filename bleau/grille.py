@@ -24,8 +24,8 @@ from .meteo.interpolation import Bilineaire, forcages as interpoler
 
 log = logging.getLogger("bleau")
 ECHELLE_SCORE, ECHELLE_VENT = 200, 20            # uint8 : score * 200, vent * 20 (m/s)
-SCORE = 2                                        # à augmenter si la formule du score change
-VERSION = 3                                      # à augmenter si le modèle change
+SCORE = 3                                        # à augmenter si la formule du score change
+VERSION = 5                                      # à augmenter si le modèle change
 
 
 def points(couches, crs):
@@ -153,7 +153,7 @@ def calculer(cfg, zone="pilote", reprendre=True) -> dict:
     for k in a_sauver:
         d = tmp / f"etat_{heures[k]:%Y%m%dT%H}"
         d.mkdir()
-        etats[k] = (open_memmap(d / "roche.npy", "w+", "float32", (2, 4, 5, n)),
+        etats[k] = (open_memmap(d / "roche.npy", "w+", "float32", (2, 3, 5, n)),
                     open_memmap(d / "surface.npy", "w+", "float32", (2, n)))        # réservoir, film V0
 
     for b0 in range(0, n, g["bloc_points"]):
@@ -209,7 +209,7 @@ def _bloc(cfg, serie, heures, couches, lat, lon, b, idx, k0, ks, d_etat, res, et
     def ecrire(k, ea, v0, u):
         if k < ks:
             return
-        rocher.noter(roche, ea * 1000, p, s, seuil, smin, smax, motifs)
+        rocher.noter(roche, ea * 1000, s, seuil, smin, smax, motifs)
         for nom, a in (("score_min", smin), ("score_max", smax), ("motifs", motifs),
                        ("vent", np.clip(np.round(u * ECHELLE_VENT), 0, 255))):
             res[nom][k - ks][:, b] = a

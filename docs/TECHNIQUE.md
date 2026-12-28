@@ -48,7 +48,7 @@ Le calcul reprend à la tuile près après une coupure et ne conserve pas les so
 Les équations sont commentées dans le code, et tous les paramètres sont dans `config.yaml`.
 
 - `bleau/forcages.py` : soleil (Erbs, horizon, couvert), infrarouge, vent par face, pluie.
-- `bleau/rocher.py` : bilan d'eau et d'énergie d'une face, pas de 10 min, semi-implicite.
+- `bleau/rocher.py` : bilan d'eau en surface et d'énergie d'une face, pas de 10 min, semi-implicite.
 - `bleau/simulation.py` : enchaînement horaire, départs sec et saturé, score V0.
 
 Choix faits là où la spec laissait une liberté :
@@ -60,16 +60,37 @@ Choix faits là où la spec laissait une liberté :
 - **Vent selon la face :** linéaire entre 1,0 (au vent), 0,8 (de côté) et 0,5 (sous le vent).
 - **Dans l'heure :** température et vapeur de l'air linéaires, flux, vent et pluie constants.
 
+### Séchage
+
+    temps de séchage = W / E          E = (ρ_roche − ρ_air) / r_air          r_air = 1256 / (5 + 4 × vent)
+
+| Terme | Sens | Dépend de |
+|---|---|---|
+| `W` | eau en surface, 0,2 mm au plus (`Wmax`) ; le surplus ruisselle | pluie, condensation |
+| `ρ_roche` | vapeur saturée à la température de la roche | soleil, air, ciel, évaporation |
+| `ρ_air` | vapeur dans l'air sur place | température et humidité |
+| `r_air` | résistance de l'air (s/m) | vent sur la face |
+
+`E` est recalculé toutes les 10 min. S'il est négatif, la roche condense et `W` augmente. La température
+de la roche vient du bilan d'énergie : soleil, infrarouge, air (`h = 5 + 4 × vent`), évaporation et échange avec
+la profondeur. Le vent agit donc deux fois : il évacue la vapeur et ramène la roche vers la température de l'air.
+
+La résistance de la roche `r_roche` est nulle tant que la surface est mouillée. Comme l'eau absorbée par le
+grès n'est pas modélisée (elle dépend trop de sa nature), il ne reste rien à évaporer ensuite : le terme disparaît.
+
+Avec un rayonnement net imposé et sans inertie, à 8 °C, 75 %, 1 m/s et 0,2 mm : 7,5 h. De 0,2 à 3 m/s : 12 à 4 h.
+De 50 à 95 % d'humidité : 3,6 à 38 h. `tests/test_rocher.py` vérifie ces chiffres. Le modèle complet donne
+d'autres durées, car la roche stocke de la chaleur et rayonne : la commande `sechage` les affiche.
+
 ### Score V1
 
 Pour chaque face, à chaque heure :
 
-    score = sec_film × sec_interne × sec_cond
+    score = sec_film × sec_cond
 
 | Terme | Vaut 1 quand | Vaut 0 quand |
 |---|---|---|
 | `sec_film` | aucun film d'eau (`W` = 0) | `W` ≥ 0,05 mm |
-| `sec_interne` | le front sec atteint 2,3 mm de profondeur | eau interne `M` à son maximum (1 mm) |
 | `sec_cond` | roche à 2 °C ou plus au-dessus du point de rosée | roche au point de rosée ou en dessous |
 
 Entre les deux, la variation est linéaire. Le séchage restant et l'avertissement « pas encore sec »
@@ -120,6 +141,21 @@ Mesuré sur la zone pilote : relief de 0,25 à 1,37 (1er et 99e centiles), dévi
 Interpoler entre deux directions coûte moins de 0,02 sur chaque facteur (95e centile). Avec 8 m/s à 100 m, vent
 d'ouest, médiane avant la face : feuillus 1,0 m/s en hiver et 0,3 en été, résineux 0,3, terrain ouvert 3,4.
 
+### Pluie sur une face
+
+    côté = pluie au sol × (0,2 + capture × dérive × vent × cos(angle))          dessus = pluie au sol
+    dérive = (1 − g) × 0,222 × P^(−0,12) + g × 0,125          g = couvert à 20 m × part d'égouttage
+
+- **Dérive** (s/m) : inverse de la vitesse de chute. En terrain ouvert, c'est la formule de Lacy, reprise par
+  ISO 15927-3 : `0,222 × vent × P^0,88`. `P` est la pluie au-dessus des arbres, car c'est elle qui fixe la taille des
+  gouttes, et non ce qui traverse le feuillage.
+- **Égouttage :** 69 % de l'eau sous les feuillus en feuilles et 51 % sous les résineux tombent des arbres (Levia et
+  al. 2019) ; 40 % sous les feuillus nus est une estimation. Ces gouttes de 2 à 4 mm tombent à environ 8 m/s.
+- **Capture :** 0,5, estimation. Le vent contourne le bloc et emporte une partie des gouttes. Sur des façades, les
+  mesures vont de 9 à 120 % de la formule en terrain ouvert (Blocken et Carmeliet 2010), et de 33 à 58 % sur la
+  façade au vent d'un bâtiment de 6 m (Hens 2010). Aucune mesure trouvée sur des blocs.
+- **0,2 :** part de la pluie du dessus reçue par tous les côtés (ruissellement, éclaboussures), estimation.
+
 ## Calcul sur la grille
 
 `bleau/grille.py` simule tous les pixels, par blocs de 40 000 points, depuis le début de l'historique.
@@ -141,7 +177,7 @@ par run et 135 Mo par état. Sur la zone pilote : 35 s.
   motifs gardent la même taille à tous les zooms. Transparent là où rien n'est calculé.
 - `bleau/donnees.py` : couches météo, arbres et relief, sans interpolation. `/api/etat` décrit toutes les
   couches (nom, unité, échelle, vues) et `/api/valeur` lit celle du curseur, avec le score.
-- Le graphique « Ce qui gêne » affiche `1 − sec_film`, `1 − sec_interne` et `1 − sec_cond`. L'API et `evaluation.csv` gardent les parts sèches (1 = sec).
+- Le graphique « Ce qui gêne » affiche `1 − sec_film` et `1 − sec_cond`. L'API et `evaluation.csv` gardent les parts sèches (1 = sec).
 - Point : la simulation est refaite à la demande (1 à 3 s) pour donner toutes les composantes.
 - Import d'un GRIB par l'interface : 500 Mo au plus, puis recalcul des cartes.
 
@@ -161,7 +197,7 @@ par run et 135 Mo par état. Sur la zone pilote : 35 s.
 
 `bleau/observations.py`. Table SQLite, heures en UTC. `evaluer` simule chaque point noté sur les 16 jours
 qui précèdent (72 h continues au moins) et compare à « sec » (1) ou « humide / mouillé » (0) :
-V1 = `sec_film × sec_interne × sec_cond`, V0 = part sèche de son film d'eau. Ces parts ne sont pas de
+V1 = `sec_film × sec_cond`, V0 = part sèche de son film d'eau. Ces parts ne sont pas de
 vraies probabilités, le Brier les traite comme telles. L'adhérence notée est comparée au score.
 
 ## Développement

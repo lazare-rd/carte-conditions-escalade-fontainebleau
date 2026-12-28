@@ -115,9 +115,9 @@ def comparer(cfg, zone="pilote") -> pd.DataFrame:
         p = f.isel(depart=int(np.argmin(f.score.values)))
         lignes.append({
             **o, "motif": "", "score_v1": float(p.score), "score_v0": float(d.score_v0),
-            "sec_v1": float(p.sec_film * p.sec_interne * p.sec_cond),
+            "sec_v1": float(p.sec_film * p.sec_cond),
             "sec_v0": float(np.clip(1 - d.film_v0 / film0, 0, 1)),
-            **{n: float(p[n]) for n in ("sec_film", "sec_interne", "sec_cond", "Ts", "W", "M")},
+            **{n: float(p[n]) for n in ("sec_film", "sec_cond", "Ts", "W")},
             "vent_modele": float(f.u_loc_face), "vent_arome": float(d.vitesse), "f_foret": float(d.f_foret)})
     return pd.DataFrame(lignes)
 
@@ -156,7 +156,7 @@ def bilan(df: pd.DataFrame) -> dict:
     return b
 
 
-CAUSES = {"sec_film": "film d'eau", "sec_interne": "eau interne", "sec_cond": "point de rosée"}
+CAUSES = {"sec_film": "film d'eau", "sec_cond": "point de rosée"}
 
 
 def texte(b: dict) -> str:

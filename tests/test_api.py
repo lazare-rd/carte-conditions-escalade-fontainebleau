@@ -89,6 +89,8 @@ def test_point_et_hors_zone(client, monde):  # noqa: F811
     d = client.get("/api/point", params={"lat": lat[40], "lon": lon[40]}).json()
     n = len(d["heures"])
     assert np.shape(d["par_face"]["score"]) == (n, 5) and len(d["vent"]["f_couvert"]) == n
+    assert np.shape(d["fin_pluie"]) == np.shape(d["par_face"]["pluie_cumul"]) == (n, 5)
+    assert all(h is None or h <= d["heures"][k] for k, l in enumerate(d["fin_pluie"]) for h in l)
     # Le vent d'une face est bien le produit des facteurs affichés.
     v, k = d["vent"], n // 2
     produit = v["arome"][k] * v["f_relief"][k] * v["f_couvert"][k]
