@@ -74,8 +74,9 @@ conservé sur le disque.
 .venv/bin/python -m bleau.cli telecharger
 ```
 
-**2. Calculer les cartes**, pour les trois modèles météo : pour chacun, environ 10 minutes la première fois, puis 2 à 3
-minutes. Pour aller plus vite, ajoutez `--modele arome0025` (ou `icond2`, `dmi`) : un seul modèle est mis à jour.
+**2. Calculer les cartes**, pour les trois modèles météo : environ 30 secondes la première fois, puis 15 (mesuré sur 4 cœurs).
+Après une installation ou une mise à jour du code, comptez 15 secondes de plus, une seule fois. Pour un seul modèle, ajoutez
+`--modele arome0025` (ou `icond2`, `dmi`).
 
 ```bash
 .venv/bin/python -m bleau.cli calculer

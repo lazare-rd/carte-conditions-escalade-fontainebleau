@@ -27,6 +27,7 @@ VENT100_ABSENT = ("Vent AROME à 100 m absent : le vent local ne peut pas être 
                   "`python -m bleau.cli telecharger` (Open-Meteo le publie parfois un peu après le reste)")
 # À échéance égale, le GRIB d'origine passe avant la copie Open-Meteo.
 PRIORITE = {"meteofrance": 0, "import": 1, "openmeteo": 2}
+DUREE_MAX = pd.Timedelta("5D")                   # aucune prévision archivée n'est plus longue
 AROME = "arome0025"                              # modèle par défaut ; les autres : `comparaison` dans config.yaml
 
 
@@ -136,7 +137,11 @@ def serie(cfg, debut=None, fin=None, modele=AROME, mesures=True) -> xr.Dataset:
     NaN et sont listées dans l'attribut `heures_manquantes` ; rien n'est interpolé.
     mesures : la pluie déjà mesurée remplace la pluie prévue, voir mesures.corriger.
     """
-    runs = [lire(p) for p in lister(cfg, modele)]
+    fichiers = lister(cfg, modele)
+    if debut is not None:                    # l'archive grossit sans fin : inutile d'ouvrir les runs finis depuis longtemps
+        limite = f"{pd.Timestamp(debut) - DUREE_MAX:%Y%m%dT%H}"
+        fichiers = [p for p in fichiers[:-1] if p.stem.split("_")[1] >= limite] + fichiers[-1:]
+    runs = [lire(p) for p in fichiers]
     if not runs:
         raise ValueError("Aucun run archivé : lancez d'abord `amorcer` ou `telecharger`")
     ref = runs[-1]

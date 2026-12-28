@@ -108,6 +108,7 @@ Les équations sont commentées dans le code, et tous les paramètres sont dans 
 - `bleau/forcages.py` : soleil (Erbs, horizon, couvert), infrarouge, vent par face, pluie.
 - `bleau/rocher.py` : bilan d'eau en surface et d'énergie d'une face, pas de 10 min, semi-implicite.
 - `bleau/simulation.py` : enchaînement horaire, départs sec et saturé, score V0.
+- `bleau/noyau.py` : les mêmes équations, compilées ensemble pour les cartes (voir « Calcul sur la grille »).
 
 Choix faits là où la spec laissait une liberté :
 
@@ -217,13 +218,21 @@ d'ouest, médiane avant la face : feuillus 1,0 m/s en hiver et 0,3 en été, ré
 ## Calcul sur la grille
 
 `bleau/grille.py` simule tous les pixels, un modèle météo après l'autre (résultats d'AROME dans `resultats/<zone>/`, des autres dans
-`resultats/<zone>/<modèle>/`), par blocs de 40 000 points, depuis le début de l'historique.
+`resultats/<zone>/<modèle>/`), à partir de 16 jours avant l'affichage au plus : la météo plus ancienne n'a plus d'effet.
+Le terrain n'est lu qu'une fois pour tous les modèles.
 Il garde l'état du rocher à minuit des derniers jours et repart du plus récent qui précède
 l'affichage, à condition que ni les paramètres, ni le terrain, ni la météo passée n'aient changé.
 Seuls les pixels de forêt (BD Forêt) et ceux à moins de 50 m sont calculés : 836 663 sur 1 577 600. Les
 tableaux n'ont pas d'axes y, x mais un axe « pixel actif », dont `actifs.npy` donne la position.
-Mesuré sur 4 cœurs : 576 s pour 381 h, 158 s avec reprise, 2,7 Go de mémoire au plus, 1,3 Go
-par run et 135 Mo par état. Sur la zone pilote : 35 s.
+
+Le calcul est dans `bleau/noyau.py`, compilé par numba. Chaque cœur prend 256 points et déroule toutes les heures sans sortir
+du cache ; les boucles sont vectorisées, en float32. Quand les départs sec et saturé diffèrent de moins de 0,001 °C et
+0,0001 mm (0,5 unité de score au plus), un seul est calculé. Écart avec les fonctions de référence, en float64 : 1 unité au
+plus (1/200 de score, 1/20 m/s), sur moins de 0,1 % des valeurs ; moins d'un motif sur 100 000 change, pile sur un seuil.
+
+Mesuré sur 4 cœurs, par modèle, sur 824 317 pixels (zone pilote répétée) : 8 s pour 381 h (389 s avant ce noyau), 3,4 s avec reprise (96 s avant).
+S'y ajoutent 3 à 4 s communes à tous les modèles, et environ 15 s de compilation au premier lancement. 2,8 Go de mémoire au plus,
+1,3 Go par run et 135 Mo par état. La reprise passe la moitié de son temps à lire l'archive météo et à écrire les fichiers.
 
 ## Interface
 
@@ -274,6 +283,9 @@ environ 200 Ko, est chargée par le navigateur depuis `assets.boolder.com` sans 
 
 `servir` dans un terminal, `cd web && npm run dev` dans un autre. Tests, sans réseau :
 `.venv/bin/python -m pytest`.
+
+**Les équations existent en deux versions** : `forcages.py`, `simulation.py` et `rocher.py` servent à la fiche d'un point et de référence ;
+`noyau.py` sert aux cartes. Changez les deux : `tests/test_noyau.py` échoue si elles diffèrent.
 
 Si vous modifiez le modèle dans le code, augmentez `VERSION` dans `bleau/grille.py` : les états
 sauvegardés ne seront pas réutilisés. Un changement de `config.yaml` est détecté tout seul.

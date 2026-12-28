@@ -10,7 +10,7 @@ import pandas as pd
 
 from . import grille, simulation
 
-PASSE = pd.Timedelta("16D")                      # au plus, avant la première heure affichée
+PASSE = grille.PASSE                             # au plus, avant la première heure affichée
 PASSE_MIN = grille.PASSE_MIN
 
 

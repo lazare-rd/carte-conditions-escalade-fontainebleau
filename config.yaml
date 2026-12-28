@@ -190,7 +190,7 @@ score:
   seuil_incertain: 0.1   # écart entre départ sec et départ saturé
 
 grille:
-  bloc_points: 40000     # points calculés ensemble ; borne la mémoire
+  bloc_points: 40000     # points voisins qui partagent la même position du soleil
   heures_passees: 24     # heures conservées avant le run, pour l'affichage
   marge_foret: 50        # m, on calcule la forêt (BD Forêt) et ce qui l'entoure à cette distance
   etats_gardes: 4        # jours d'états sauvegardés pour la reprise

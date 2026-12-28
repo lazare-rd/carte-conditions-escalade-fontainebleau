@@ -74,11 +74,17 @@ def interpoler_direction(couche, azimut):
 
 # --- Soleil et infrarouge -----------------------------------------------------
 
-def soleil(heure_fin, lat, lon) -> tuple[float, float]:
-    """(hauteur, azimut) en degrés au milieu de l'heure qui se termine à heure_fin (UTC)."""
-    t = pd.DatetimeIndex([pd.Timestamp(heure_fin) - pd.Timedelta("30min")], tz="UTC")
-    s = pvlib.solarposition.get_solarposition(t, lat, lon)
-    return float(s["elevation"].iloc[0]), float(s["azimuth"].iloc[0])
+def soleil(heure_fin, lat, lon):
+    """(hauteur, azimut) en degrés au milieu de l'heure qui se termine à heure_fin (UTC) ; tableaux si plusieurs heures."""
+    t = pd.DatetimeIndex(np.atleast_1d(heure_fin)) - pd.Timedelta("30min")
+    s = pvlib.solarposition.get_solarposition(t.tz_localize("UTC"), lat, lon)
+    h, a = s["elevation"].values, s["azimuth"].values
+    return (h, a) if np.ndim(heure_fin) else (float(h[0]), float(a[0]))
+
+
+def hors_atmosphere(heures):
+    """Rayonnement solaire normal au-dessus de l'atmosphère (W/m²), celui que `separer` utilise."""
+    return pvlib.irradiance.get_extra_radiation(np.asarray(pd.DatetimeIndex(heures).day_of_year))
 
 
 def separer(ssrd, hauteur, date, zenith_max):

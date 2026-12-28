@@ -125,6 +125,8 @@ def duree_sechage(t_air, hr, sw, u, dt, p, s, seuil, lw_facteur=0.925, max_h=96.
 def avancer_heure(etat, sw, lw, ta0, ta1, ea0, ea1, u, pluie, n_pas, p):
     """Avance d'une heure, sur place. etat (3, faces, points) ; forçages (faces, points).
 
+    Référence lisible, comme `noter` : les cartes passent par noyau.py, que les tests comparent à ces fonctions.
+
     Température et vapeur de l'air varient linéairement de l'heure précédente (0) à la
     suivante (1) ; les flux, le vent et la pluie sont des moyennes sur l'heure.
     """
