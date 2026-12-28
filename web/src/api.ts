@@ -38,6 +38,12 @@ export interface Comparaison { heures: string[]; modeles: AutreModele[] }
 
 export interface Lieu { id: number; nom: string; lat: number; lon: number }
 
+/** Champs de bleau/blocs.py ; cle : le nom simplifié pour la recherche, et sans son article. */
+export interface Bloc {
+  id: number; nom: string; cotation: string; lat: number; lon: number; secteur: string; type: string; assis: number;
+  bleau: N; popularite: number; photo: N; trace: [number, number][]; cle: string; cleCourte: string;
+}
+
 export interface Observation {
   id: number; heure: string; lat: number; lon: number; face: string; etat: string; vent: string;
   adherence: N; note: string;

@@ -114,11 +114,40 @@ fieldset label { color: var(--encre); font-size: 14px; }
 .liste button { border: 0; padding: 4px; font-size: 13px; overflow-wrap: anywhere; }
 .liste button:first-child { flex: 1; text-align: left; }
 #ajouter-lieu { margin-top: 6px; }
+.case { display: flex; align-items: center; gap: 6px; margin: 8px 0; }
+.case input { margin: 0; accent-color: var(--accent); }
+#cotations { display: flex; flex-wrap: wrap; gap: 4px; }
+#cotations button { min-height: 26px; padding: 1px 7px; font-size: 13px; }
+#cotations [aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+#recherche { justify-items: stretch; grid-template-columns: minmax(0, 1fr); }
+#recherche input { margin: 0; }
+#etat-recherche { font-size: 12px; color: var(--gris); }
+#resultats button { width: 100%; }
+#resultats:empty { margin: 0; }
+.bulle-bloc { pointer-events: none; }
+.bulle-bloc .maplibregl-popup-content { padding: 3px 8px; font: 12px/1.4 system-ui, sans-serif; pointer-events: none; }
+.bloc { margin-bottom: 10px; }
+.bloc a { color: var(--accent); }
+.bloc figure { position: relative; margin: 8px 0 0; background: #f1f1f1; border-radius: 6px; overflow: hidden; }
+.bloc img { display: block; width: 100%; aspect-ratio: auto 4 / 3; color: transparent; }
+.bloc svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; opacity: 0; }
+.bloc .prete svg { opacity: 1; }
+.bloc path { vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; stroke: #ffd400; stroke-width: 3; }
+.bloc .bord path { stroke: #000a; stroke-width: 5.5; }
+.bloc .depart { stroke-width: 11; }
+.bloc .bord .depart { stroke-width: 14; }
+.bloc figcaption { position: absolute; right: 0; bottom: 0; background: #fffc; font-size: 11px; padding: 0 6px; }
+.voisins { margin-top: 8px; font-size: 13px; color: var(--gris); }
+.voisins button { min-height: 26px; padding: 1px 7px; margin: 2px 4px 2px 0; font-size: 13px; color: var(--encre); }
 .lieu { display: flex; align-items: center; gap: 4px; min-height: 0; padding: 0; border: 0; background: none; font-size: 12px; font-weight: 600;
   text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff; }
 .lieu:hover { background: none; }
 .lieu i { width: 13px; height: 13px; border-radius: 50%; background: var(--accent); border: 2px solid #fff; box-shadow: 0 0 3px #0008; flex: none; }
 .lieu span { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (min-width: 1300px) {                           /* crédits sur deux lignes plutôt que cachés sous les réglages */
+  .avec-panneau .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib { white-space: normal; width: calc(100vw - 806px); font-size: 10px; line-height: 1.3; }
+}
 
 @media (max-width: 1000px) {
   body { overflow: auto; height: auto; }

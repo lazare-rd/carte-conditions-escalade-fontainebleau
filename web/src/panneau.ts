@@ -93,15 +93,29 @@ function autresModeles(p: Point, c: Choix["comparaison"], k: number, f: number):
 /** comparaison : absente pendant le calcul, texte en cas d'erreur. */
 export interface Choix { point: Point; k: number; face: number; version: string; comparaison?: Comparaison | string }
 
+/** Bloc de Boolder : son nom sert de titre, `el` vient juste en dessous. */
+export interface EnTete { nom: string; el: HTMLElement }
+
+const entete = (titre: string) =>
+  `<header><h2>${echapper(titre)}</h2><button class="fermer" aria-label="Fermer">✕</button></header>`;
+
+/** Fiche d'un bloc dont les conditions ne sont pas encore, ou pas, connues. */
+export function afficherBloc(el: HTMLElement, bloc: EnTete, message: string, fermer: () => void) {
+  el.innerHTML = `${entete(bloc.nom)}<p class="v0" role="status">${echapper(message)}</p>`;
+  el.querySelector("header")!.after(bloc.el);
+  el.querySelector(".fermer")!.addEventListener("click", fermer);
+}
+
 export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>) => void,
-  fermer: () => void, noter: () => void, enregistrer: () => void, lieu?: string) {
+  fermer: () => void, noter: () => void, enregistrer: () => void, lieu?: string, bloc?: EnTete) {
   const { point: p, k, face: f } = c, q = p.par_face, v = p.vent, t = p.terrain, nom = echapper(p.modele.nom);
+  const titre = bloc?.nom ?? lieu, position = `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`;
   const hauteur = el.scrollTop, larg = Math.max(280, el.clientWidth - 34);
   const facteur = (nom: string, x: N, aide: string) =>
     `<tr><td>${nom}<small>${aide}</small></td><td>× ${nb(x, 2)}</td></tr>`;
   el.innerHTML = `
-    <header><h2>${lieu ? echapper(lieu) : `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`}</h2><button class="fermer" aria-label="Fermer">✕</button></header>
-    <p class="sous-titre">${lieu ? `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}<br>` : ""}${heureLongue(p.heures[k])}, selon ${nom}</p>
+    ${entete(titre ?? position)}
+    <p class="sous-titre">${titre ? `${position}<br>` : ""}${heureLongue(p.heures[k])}, selon ${nom}</p>
     <table class="faces"><thead><tr><th>Face</th><th>Score</th><th>État</th><th>Séchage restant</th></tr></thead><tbody>
       ${p.faces.map((n, i) => `<tr data-face="${i}" class="${i === f ? "active" : ""}">
         <td><button aria-pressed="${i === f}">${NOMS[n]}</button></td>
@@ -137,6 +151,7 @@ export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>)
       <dt>Terrain</dt><dd>${t.altitude} m, ${pc(t.couvert_local)} de couvert, type ${t.type}, ${pc(t.svf)} du ciel dégagé par le relief</dd>
     </dl>
     <div id="graphes-meteo"></div>`;
+  if (bloc) el.querySelector("header")!.after(bloc.el);
 
   el.querySelector(".fermer")!.addEventListener("click", fermer);
   el.querySelector(".noter")!.addEventListener("click", noter);

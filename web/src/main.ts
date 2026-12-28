@@ -2,8 +2,9 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import "./style.css";
 import * as maplibregl from "maplibre-gl";
 import urlWorker from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { appel, heureLongue, jour, heureSeule, nb, type Comparaison, type Couche, type Etat, type Lieu, type N, type Observation, type Point } from "./api";
-import { afficher, NOMS, type Choix } from "./panneau";
+import { appel, heureLongue, jour, heureSeule, nb, type Bloc, type Comparaison, type Couche, type Etat, type Lieu, type N, type Observation, type Point } from "./api";
+import { afficher, afficherBloc, NOMS, type Choix, type EnTete } from "./panneau";
+import { blocSous, decrireBloc, installer } from "./blocs";
 
 maplibregl.setWorkerUrl(urlWorker);
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -16,6 +17,8 @@ let stylePret = false;
 let choix: Choix | null = null;
 let repere: maplibregl.Marker | null = null;
 let demande = 0;
+let faceVue = 3;                                       // gardée d'un point à l'autre
+let bloc: (Bloc & EnTete) | null = null, attenteBloc = "";   // bloc ouvert ; message tant que choix est absent
 let lieux: Lieu[] = [];
 
 const tuiles = (nom: string, format: string) =>
@@ -68,7 +71,8 @@ function dessinerCarte() {
     carte.on("moveend", dessinerCarte);
     carte.on("resize", dessinerCarte);
     carte.addLayer({ id: "score", type: "raster", source: "score",
-      paint: { "raster-opacity": Number(opacite.value) / 100, "raster-fade-duration": 0, "raster-resampling": "linear" } });
+      paint: { "raster-opacity": Number(opacite.value) / 100, "raster-fade-duration": 0, "raster-resampling": "linear" } },
+      carte.getLayer("blocs") && "blocs");              // toujours sous les blocs
     carte.addSource("cadre", { type: "geojson", data: { type: "Feature", properties: {},
       geometry: { type: "LineString", coordinates: [...etat.coins, etat.coins[0]] } } });
     carte.addLayer({ id: "cadre", type: "line", source: "cadre", paint: { "line-color": "#191919", "line-width": 1.5 } });
@@ -144,8 +148,10 @@ function lire(delai = 80) {
 carte.on("mousemove", (e) => { ou = e.lngLat; lire(); });
 
 function dessinerPanneau() {
-  panneau.hidden = !choix;
-  document.body.classList.toggle("avec-panneau", !!choix);
+  panneau.hidden = !choix && !bloc;
+  document.body.classList.toggle("avec-panneau", !panneau.hidden);
+  if (choix) faceVue = choix.face;
+  else if (bloc) afficherBloc(panneau, bloc, attenteBloc, fermer);
   if (choix) afficher(panneau, choix, (d) => {
     choix = { ...choix!, ...d };
     if (d.k != null) {
@@ -153,9 +159,18 @@ function dessinerPanneau() {
       if (i >= 0) { curseur.value = String(i); dessinerCarte(); }
     }
     dessinerPanneau();
-  }, () => { choix = null; demande++; repere?.remove(); repere = null; dessinerPanneau(); }, ouvrirObservation,
-  () => { const p = choix!.point; ouvrirLieu(lieuEn(p.lat, p.lon), `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`); },
-  lieuEn(choix.point.lat, choix.point.lon)?.nom);
+  }, fermer, ouvrirObservation,
+  () => { const p = choix!.point; ouvrirLieu(lieuEn(p.lat, p.lon), `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`, bloc?.nom); },
+  lieuEn(choix.point.lat, choix.point.lon)?.nom, bloc ?? undefined);
+}
+
+function fermer() {
+  choix = bloc = null;
+  demande++;
+  document.body.classList.remove("attente");
+  repere?.remove();
+  repere = null;
+  dessinerPanneau();
 }
 
 function changerHeure() {
@@ -165,24 +180,41 @@ function changerHeure() {
   if (i >= 0) { choix.k = i; dessinerPanneau(); }
 }
 
-async function placer(lat: number, lon: number) {
-  if (!etat) return;
+/** b : le bloc à cet endroit, dont la fiche s'ouvre tout de suite ; les conditions suivent. */
+async function placer(lat: number, lon: number, b: Bloc | null = null) {
+  if (!etat && !b) return;
   const moi = ++demande;
   erreur.textContent = "";
+  if (b?.id !== bloc?.id && (b || !choix)) {           // un point sans bloc ne remplace la fiche ouverte qu'une fois calculé
+    bloc = b && { ...b, el: decrireBloc(b) };
+    choix = null;
+    panneau.scrollTop = 0;
+  }
+  if (b && !choix) {
+    attenteBloc = etat ? "Calcul des conditions…" : "Conditions indisponibles : aucune carte n'est chargée.";
+    dessinerPanneau();
+  }
   repere ??= new maplibregl.Marker({ color: "#191919" });
   const avant = repere.getLngLat() as maplibregl.LngLat | undefined;
   repere.setLngLat([lon, lat]).addTo(carte);
+  if (!etat) return;
   document.body.classList.add("attente");
   try {
     const point = await appel<Point>(`/api/point?modele=${etat.modele}&lat=${lat}&lon=${lon}`);
     if (moi !== demande) return;                       // un autre point a été demandé entre-temps
     const k = Math.max(0, point.heures.indexOf(etat.heures[Number(curseur.value)].slice(0, 19)));
     const f = etat.faces.indexOf(vue.value);
-    choix = { point, k, face: f >= 0 ? f : choix?.face ?? 3, version: etat.version };
+    choix = { point, k, face: f >= 0 ? f : faceVue, version: etat.version };
+    if (!b) bloc = null;
     dessinerPanneau();
     void comparer(lat, lon, moi);
   } catch (e) {
     if (moi !== demande) return;
+    if (b && !choix) {                                 // bloc hors de la zone calculée, par exemple
+      attenteBloc = `Conditions indisponibles. ${(e as Error).message}`;
+      dessinerPanneau();
+      return;
+    }
     erreur.textContent = (e as Error).message;
     if (choix && avant) repere.setLngLat(avant);
     else { repere.remove(); repere = null; }
@@ -242,7 +274,7 @@ modele.addEventListener("change", async () => {
   document.body.classList.add("attente");
   try {
     await charger(modele.value);
-    if (repere) { const { lat, lng } = repere.getLngLat(); await placer(lat, lng); }
+    if (repere) { const { lat, lng } = repere.getLngLat(); await placer(lat, lng, bloc); }
   } catch (e) {
     modele.value = etat.modele;                        // la carte affichée n'a pas changé
     erreur.textContent = (e as Error).message;
@@ -277,9 +309,16 @@ $("gps").addEventListener("submit", async (e) => {
 carte.on("click", (e) => {
   ou = e.lngLat;                                       // écrans tactiles : pas de survol
   lire(0);
+  const b = blocSous(e.point);
+  if (b) { ouvrirBloc(b); return; }
   $<HTMLInputElement>("coord").value = `${e.lngLat.lat.toFixed(5)}, ${e.lngLat.lng.toFixed(5)}`;
   void placer(e.lngLat.lat, e.lngLat.lng);
 });
+
+function ouvrirBloc(b: Bloc) {
+  $<HTMLInputElement>("coord").value = `${b.lat}, ${b.lon}`;
+  void placer(b.lat, b.lon, b);
+}
 
 $("import").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -297,7 +336,7 @@ $("import").addEventListener("submit", async (e) => {
       if (!s.calcul.en_cours) break;
     }
     await charger();
-    if (choix) await placer(choix.point.lat, choix.point.lon);
+    if (choix) await placer(choix.point.lat, choix.point.lon, bloc);
     info.textContent = "Cartes à jour.";
   } catch (err) {
     info.className = "erreur";
@@ -313,12 +352,12 @@ function lieuEn(lat: number, lon: number) {
   return lieux.find((l) => Math.abs(l.lat - lat) < 6e-6 && Math.abs(l.lon - lon) < 6e-6);
 }
 
-function ouvrirLieu(l: Lieu | undefined, coordonnees: string) {
+function ouvrirLieu(l: Lieu | undefined, coordonnees: string, nom = "") {
   lieuModifie = l;
   $("titre-lieu").textContent = l ? "Modifier le lieu" : "Ajouter un lieu";
   $("erreur-lieu").textContent = "";
   const champ = (n: string) => formulaireLieu.elements.namedItem(n) as HTMLInputElement;
-  champ("nom").value = l?.nom ?? "";
+  champ("nom").value = l?.nom ?? nom.slice(0, 60);
   champ("coordonnees").value = l ? `${l.lat}, ${l.lon}` : coordonnees;
   dialogueLieu.showModal();
 }
@@ -447,5 +486,10 @@ listerObservations().catch(() => {});                  // un serveur arrêté es
 
 let largeur = innerWidth;
 addEventListener("resize", () => { if (innerWidth !== largeur) { largeur = innerWidth; dessinerPanneau(); } });
-carte.once("style.load", () => { stylePret = true; dessinerCarte(); });
-charger().catch((e) => { $("heure").textContent = "Aucune carte"; erreur.textContent = (e as Error).message; });
+carte.once("style.load", () => {
+  stylePret = true;
+  dessinerCarte();
+  installer(carte, ouvrirBloc).catch((e) => { erreur.textContent = `Blocs indisponibles : ${(e as Error).message}`; });
+});
+charger().then(() => { if (bloc && !choix) void placer(bloc.lat, bloc.lon, bloc); })
+  .catch((e) => { $("heure").textContent = "Aucune carte"; erreur.textContent = (e as Error).message; });
