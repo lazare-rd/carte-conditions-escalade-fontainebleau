@@ -13,13 +13,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Request, UploadFile
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from pyproj import Transformer
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import comparaison, config, coordonnees, donnees, grille, lieux, observations, rendu, simulation, terrain
+from . import blocs, comparaison, config, coordonnees, donnees, grille, lieux, observations, rendu, simulation, terrain
 from .forcages import FACES
 from .meteo import archive, grib, mesures
 from .physique import es_kpa, point_de_rosee
@@ -323,6 +323,10 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
                 d["motif"] = str(e)
             r.append(d)
         return {"heures": [h[:19] for h in heures], "modeles": r}
+
+    @app.get("/api/blocs")
+    def lire_blocs():
+        return FileResponse(blocs.FICHIER, headers={"Cache-Control": "no-cache"})     # sinon la page garderait les anciens
 
     @app.get("/api/lieux")
     def lire_lieux():
