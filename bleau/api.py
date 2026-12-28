@@ -25,7 +25,7 @@ from .meteo import archive, grib, mesures, openmeteo
 from .physique import es_kpa, point_de_rosee
 
 WEB = config.RACINE / "web" / "dist"
-ORIGINES = {mesures.PREVUE: "prévue", mesures.STATIONS: "mesurée par les stations", mesures.RADAR: "mesurée par le radar"}
+ORIGINES = {mesures.PREVUE: "prévue", mesures.STATIONS: "mesurée par les stations", mesures.RADAR: "mesurée par le radar et les stations"}
 
 
 class Lieu(BaseModel):

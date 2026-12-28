@@ -29,6 +29,7 @@ PREVUE, STATIONS, RADAR = 0, 1, 2                # valeurs de `pluie_source`
 COLONNES = ["station", "nom", "lat", "lon", "heure", "pluie"]
 GARDE = pd.Timedelta("100D")                     # les runs passés ne sont disponibles que 3 mois
 IMAGES_H = 12                                    # images radar par heure
+MAILLE_KM = 2.5                                  # une station plus loin de toute maille est hors de la zone
 AUGET = 0.2                                      # mm, plus petite pluie que comptent la plupart des stations
 
 
@@ -337,6 +338,16 @@ def pluie_radar(cfg, heures, lats, lons):
     return r
 
 
+def corriger_radar(radar, valeurs, distances, puissance):
+    """Le radar donne la forme de la pluie, les stations de la zone sa quantité : il rate la bruine, sous son faisceau.
+
+    radar (heures, nœuds), valeurs (heures, stations). L'écart de chaque station à sa maille est réparti comme la pluie.
+    """
+    dedans = distances.min(0) <= MAILLE_KM
+    ecarts = valeurs[:, dedans] - radar[:, distances[:, dedans].argmin(0)]
+    return np.maximum(radar + repartir(ecarts, distances[:, dedans], puissance), 0)
+
+
 # --- Correction de la série -----------------------------------------------------
 
 def completer(cfg, jours=None) -> str:
@@ -399,8 +410,11 @@ def corriger(cfg, ds):
             ou = df.drop_duplicates("station", keep="last").set_index("station").loc[t.columns]
             glat, glon = (a.ravel() for a in np.meshgrid(lats, lons, indexing="ij"))
             d = _distances(ou.lat.values, ou.lon.values, glat, glon)
-            assez = (np.isfinite(v).sum(1) >= m["stations_min"]) & ~a_radar
-            mesure[assez] = repartir(v[assez], d, m["puissance"]).reshape(-1, len(lats), len(lons))
+            assez = np.isfinite(v).sum(1) >= m["stations_min"]
+            deux, assez = assez & a_radar, assez & ~a_radar
+            plat = mesure.reshape(len(heures), -1)            # vue : écrire ici remplit `mesure`
+            plat[assez] = repartir(v[assez], d, m["puissance"])
+            plat[deux] = corriger_radar(plat[deux], v[deux], d, m["puissance"])
             source[assez] = STATIONS
         source[~np.isfinite(ds.pluie.values).all((1, 2))] = PREVUE
         ds["pluie"] = (ds.pluie.dims, np.where((source > 0)[:, None, None], mesure, ds.pluie.values).astype("float32"),

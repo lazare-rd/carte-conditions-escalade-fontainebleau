@@ -136,7 +136,8 @@ sur 48 h et l'heure de sa dernière mesure.
 - Décochez une station pour que les trois modèles l'ignorent, par exemple si sa mesure semble fausse. Le choix est gardé.
 - La fiche d'un point suit aussitôt. Les cartes attendent un calcul : cliquez sur « Recalculer les cartes », qui met à jour le
   modèle affiché (environ 10 minutes pour toute la forêt, car les 14 jours passés sont refaits).
-- S'il reste moins de 3 stations, la pluie prévue est utilisée. Les heures lues par le radar n'utilisent pas les stations.
+- S'il reste moins de 3 stations, la pluie prévue est utilisée. Pour les heures lues par le radar, les stations de la
+  zone (Fontainebleau, Nemours, Milly et Courdimanche) corrigent sa quantité de pluie.
 
 ## Lire la carte
 

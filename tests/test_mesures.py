@@ -211,6 +211,35 @@ def test_heure_de_radar(cfg):
     assert np.isnan(mesures.pluie_radar(cfg, h, lats, lons + 1)).all(), "autre zone : à ignorer"
 
 
+def test_radar_corrige_par_les_stations(cfg):
+    _, lats, _, lons = openmeteo._indices(cfg)
+    h = [H0 + pd.Timedelta(hours=k) for k in range(4)]
+    for x, mm in zip(h, (0, 0.1, 0.1, 0.1)):
+        _images(cfg, x, 12, mm)
+    _stations(cfg, {s: [v, 1.2, 0, None] for s, v in zip(LIEUX, (0.4, 0.4, 0.4))})
+    r = mesures.corriger(cfg, _serie(cfg, 4))
+    assert (r.pluie_source == mesures.RADAR).all()
+    np.testing.assert_allclose(r.pluie[0], 0.4, rtol=1e-5)                  # bruine que le radar ne voit pas
+    np.testing.assert_allclose(r.pluie[1], 1.2, rtol=1e-5)                  # d'accord : rien ne change
+    np.testing.assert_allclose(r.pluie[2], 0, atol=1e-6)                    # le radar voyait une pluie qui n'est pas arrivée
+    np.testing.assert_allclose(r.pluie[3], 1.2, rtol=1e-5)                  # stations pas encore publiées : radar seul
+
+    mesures.activer(cfg, "77186002", False)                                 # moins de 3 stations : radar seul
+    np.testing.assert_allclose(mesures.corriger(cfg, _serie(cfg, 4)).pluie[0], 0, atol=1e-6)
+
+
+def test_averse_entre_les_stations_gardee(cfg):
+    _, lats, _, lons = openmeteo._indices(cfg)
+    glat, glon = (a.ravel() for a in np.meshgrid(lats, lons, indexing="ij"))
+    ou = np.array(list(LIEUX.values()))
+    d = mesures._distances(np.r_[ou[:, 0], 48.72], np.r_[ou[:, 1], 2.40], glat, glon)        # la dernière est hors de la zone
+    radar = np.zeros((1, len(glat)))
+    k = int(np.argmax(d[:, :3].min(1)))
+    radar[0, k] = 5
+    r = mesures.corriger_radar(radar, np.array([[0, 0, 0, 9.0]]), d, 3)
+    np.testing.assert_allclose(r, radar)
+
+
 def test_fichiers_lus_et_heure_en_cours(cfg):
     _images(cfg, H0 + pd.Timedelta("1h"), 1)
     _images(cfg, H0 + pd.Timedelta("2h"), 1)

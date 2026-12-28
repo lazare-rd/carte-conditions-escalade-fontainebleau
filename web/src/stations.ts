@@ -69,7 +69,7 @@ function dessiner(probleme = "") {
     : !donnees.actif ? "La pluie mesurée est désactivée dans config.yaml."
     : n < donnees.minimum ? `Il faut au moins ${donnees.minimum} stations : le modèle utilise la pluie prévue.`
     : "Décochez une station pour que le modèle l'ignore. Les plus proches de la forêt comptent le plus.")
-    + (donnees.actif && donnees.radar_48h ? ` Sur les 48 dernières heures, ${donnees.radar_48h} viennent du radar, sans les stations.` : "");
+    + (donnees.actif && donnees.radar_48h ? ` Sur ${donnees.radar_48h} des 48 dernières heures, le radar complète la mesure : les stations de la zone corrigent alors sa quantité de pluie.` : "");
   $("cadrer-stations").hidden = !l.length;
   $("liste-stations").replaceChildren(...l.map((s) => {
     const li = document.createElement("li"), coche = document.createElement("input"), nom = document.createElement("button");

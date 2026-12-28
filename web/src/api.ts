@@ -43,7 +43,7 @@ export interface Station {
   id: string; nom: string; lat: number; lon: number; km: number; active: boolean; muette: boolean;
   derniere: string; pluie_48h: N; part: number;
 }
-/** radar_48h : heures des dernières 48 mesurées par le radar, donc sans les stations. */
+/** radar_48h : heures des dernières 48 mesurées par le radar, que corrigent les stations de la zone. */
 export interface Stations { actif: boolean; minimum: number; radar_48h: number; stations: Station[] }
 
 export interface Lieu { id: number; nom: string; lat: number; lon: number }

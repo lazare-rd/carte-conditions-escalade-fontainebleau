@@ -59,6 +59,15 @@ L'exposant 3 a été choisi sur cette même période, parmi d'autres méthodes (
 d'AROME par les écarts aux stations) : le gain réel peut être un peu plus faible. Corriger AROME plutôt que le
 remplacer donnait 14 % de verdicts faux.
 
+**Radar :** mosaïque `LAME_D_EAU` de l'API `DPRadar/v1` (ODIM HDF5, 500 m, cumul de 5 min), lue toutes les 5 min faute d'archive,
+moyennée sur les mailles d'AROME (`radar_*.npz`, un par heure). Une heure compte à partir de 10 images sur 12. Le radar donne la forme
+de la pluie, les stations de la zone sa quantité : l'écart entre chaque station et sa maille est réparti en `1 / distance³`, puis
+ajouté (`corriger_radar`). Avec moins de 3 stations, ou avant leur mesure (2 à 5 min après l'heure), le radar est pris seul.
+
+Pourquoi : le 28/12/2026 de 22 h à 22 h 30 UTC, sur 1 200 stations de France, une dizaine de stations voisines (Creuse, Corrèze) mesuraient
+0,2 à 0,4 mm là où le radar ne voyait rien, sans doute de la bruine sous son faisceau. Le radar seul aurait donné un rocher
+sec à tort. Cette demi-heure était presque sèche partout : le gain sous une vraie pluie n'est pas vérifié.
+
 **Choix des stations :** celles que l'utilisateur écarte sont dans `meteo/mesures/ecartees.json`, toujours téléchargées mais
 retirées avant la répartition. `GET /api/stations` donne la part de chacune (poids moyen sur les mailles de la zone, parmi les
 stations qui ont mesuré ces 48 h) ; `PUT /api/stations/{id}` change le choix. Les cartes notent le choix avec lequel elles
