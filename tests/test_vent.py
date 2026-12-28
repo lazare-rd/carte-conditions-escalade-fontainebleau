@@ -37,7 +37,7 @@ def test_vent_canalise_dans_une_vallee():
     z, c = _crete()
     for signe, sens in ((-1, 1), (1, -1)):
         s, t = vent.perturbation(signe * z, 10.0, 2.0)(225)
-        _, dev = vent.facteur_relief(s, t, np.full_like(s, -5), np.zeros_like(s), R)
+        _, dev, _ = vent.facteur_relief(s, t, np.full_like(s, -5), np.zeros_like(s), R)
         # Vers le sud (180°) : l'azimut d'origine diminue au fond de la vallée.
         assert np.sign(dev[c, c]) == -sens and 1 < abs(dev[c, c]) < 15
 
@@ -162,3 +162,57 @@ def test_facteurs_sur_terrain_plat():
     r = vent.facteurs(src, cfg, 25)
     assert r["couvert_hiver"].mean() > 1.5 * r["couvert_ete"].mean()
     np.testing.assert_allclose(r["couvert_ete"], r["couvert_ete"][0, 0, 0], rtol=1e-4)
+    assert max(r["pente_ete"].max(), r["pente_hiver"].max()) < 1e-3        # sol plat : aucune poussée
+
+
+# --- Pente au vent sous les arbres ---
+
+def _facteurs_crete(fc=0.9, pente_reguliere=0.0, H=40.0, **relief):
+    """Crête est-ouest de demi-largeur 150 m, sous 18 m de feuillus. Vents de nord, est, sud, ouest."""
+    n, m, mz = 100, 50, 200
+    y = (np.arange(n + 2 * mz) - (n + 2 * mz - 1) / 2) * 10.0                 # vers le sud
+    z = np.broadcast_to((H / (1 + (y / 150) ** 2) + pente_reguliere * y)[:, None], (len(y),) * 2)
+    f = lambda v: np.full((n + 2 * m,) * 2, v, "float32")
+    src = dict(res=10, z=z, marge_z=2000, marge_couvert=500, h=f(18 if fc else 0), fc=f(fc), fc_pixel=f(fc),
+               type=np.full((n + 2 * m,) * 2, terrain.FEUILLU, "uint8"))
+    cfg = {**CFG, "vent": {**CFG["vent"], "directions": 4, "relief": {**R, **relief}}}
+    return {k: v.mean(2) for k, v in vent.facteurs(src, cfg, 25).items()}      # (direction, ligne du nord au sud)
+
+
+def test_pente_au_vent_ventilee_sous_les_arbres():
+    """Le vent sous les arbres est le plus fort sur la pente au vent, avant la crête, et suit le vent qui tourne."""
+    r = _facteurs_crete()
+    total = np.sqrt((r["f_relief"] * r["couvert_ete"]) ** 2 + r["pente_ete"] ** 2)
+    nord, sud = slice(12, 18), slice(22, 28)                                   # versants, crête entre 19 et 20
+    for d, au_vent, abrite in ((2, sud, nord), (0, nord, sud)):
+        assert total[d, au_vent].min() > 3 * r["couvert_ete"].max()            # bien plus que sur du plat
+        assert total[d, au_vent].min() > 3 * total[d, abrite].max()
+        assert r["pente_ete"][d, abrite].max() < 0.02
+    assert 21 <= total[2].argmax() <= 25 and 14 <= total[0].argmax() <= 18
+    np.testing.assert_allclose(r["pente_ete"][0], r["pente_ete"][2][::-1], atol=1e-3)
+    assert r["pente_ete"][[1, 3]].max() < 0.02                                 # vent le long de la crête
+    assert (r["pente_hiver"][2, sud] > r["pente_ete"][2, sud]).all()           # moins de feuilles, moins de frein
+
+
+def test_pente_sans_effet_hors_foret_sur_pente_reguliere_ou_sans_pression():
+    for r in (_facteurs_crete(fc=0.0), _facteurs_crete(pression=0.0), _facteurs_crete(H=0.0, pente_reguliere=0.2)):
+        assert max(r["pente_ete"].max(), r["pente_hiver"].max()) < 2e-3
+
+
+def test_pente_pas_plus_que_le_terrain_ouvert():
+    r = _facteurs_crete(H=120.0, pression=5.0)
+    total = np.sqrt((r["f_relief"] * r["couvert_hiver"]) ** 2 + r["pente_hiver"] ** 2)
+    assert r["pente_hiver"].max() > 0.4 and total.max() <= R["lin_max"] * vent.rapport_ouvert(C) + 1e-3
+
+
+def test_pousse_equilibre_et_inertie():
+    """Gain qui croît régulièrement : u² = Lc ds/dx, atteint sur la longueur Lc / 2 après l'entrée en forêt."""
+    n, lc = 120, 60.0
+    s = np.broadcast_to(np.arange(n) * 10.0 * 1e-3, (n, n))                    # vers l'est
+    foret = np.zeros((n, n), bool)
+    foret[:, 40:] = True
+    u2 = vent.pousse(s, np.full((n, n), lc), foret, 10.0, vent._sens(270), (0, 0, n, n))[n // 2]
+    assert (u2[:39] == 0).all() and u2[80] == pytest.approx(lc * 1e-3, rel=1e-3)
+    attendu = lc * 1e-3 * (1 - np.exp(-10 * (np.arange(20) + 1) / (lc / 2)))
+    assert (u2[42:58] >= attendu[1:17] - 1e-3).all() and (u2[42:58] <= attendu[3:19] + 1e-3).all()
+    assert vent.pousse(s, np.full((n, n), lc), foret, 10.0, vent._sens(90), (0, 0, n, n)).max() == 0

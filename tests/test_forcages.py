@@ -16,13 +16,15 @@ OUVERT = np.log(50) / np.log(100 / 0.03)             # vent à 1,5 m / vent à 1
 HIVER, ETE = "2026-01-15", "2026-07-15"
 
 
-def lieu(local=0.0, amont=0.0, horizon=0.0, type_=terrain.OUVERT, relief=1.0, deviation=0.0, hiver=OUVERT, ete=OUVERT):
+def lieu(local=0.0, amont=0.0, horizon=0.0, type_=terrain.OUVERT, relief=1.0, deviation=0.0, hiver=OUVERT, ete=OUVERT,
+         pente_hiver=0.0, pente_ete=0.0):
     bandes = lambda v, n: np.broadcast_to(np.asarray(v, float).reshape(-1, 1), (n, 1)).copy()
     h = bandes(horizon, 36)
     return {"couvert_local": np.array([local]), "couvert_amont": bandes(amont, 8), "horizon": h,
             "svf": terrain.ciel_visible(h), "type": np.array([type_]), "altitude": np.array([100.0]),
             "f_relief": bandes(relief, 24), "deviation": bandes(deviation, 24),
-            "couvert_hiver": bandes(hiver, 24), "couvert_ete": bandes(ete, 24)}
+            "couvert_hiver": bandes(hiver, 24), "couvert_ete": bandes(ete, 24),
+            "pente_hiver": bandes(pente_hiver, 24), "pente_ete": bandes(pente_ete, 24)}
 
 
 def vent_de(origine, force=5.0, l=None, date=HIVER):
@@ -54,6 +56,18 @@ def test_vent_selon_la_saison():
     f = lambda d: vent_de(270, l=l, date=d)["f_couvert"][0]
     assert f(HIVER) == pytest.approx(0.2) and f(ETE) == pytest.approx(0.05)
     assert f("2026-04-16") == pytest.approx(0.1) == f("2026-11-16")          # moyenne géométrique
+
+
+def test_vent_pousse_par_la_pente():
+    """S'ajoute en carré au vent sous les arbres, du seul côté du vent ; les saisons se mélangent sur le carré."""
+    au_sud = np.arange(24) == 12
+    l = lieu(relief=0.8, hiver=0.05, ete=0.05, pente_hiver=np.where(au_sud, 0.3, 0), pente_ete=np.where(au_sud, 0.1, 0))
+    v = vent_de(180, l=l)
+    assert v["u_site"][0] == pytest.approx(5 * np.hypot(0.04, 0.3))
+    assert v["u_site"][0] == pytest.approx(5 * 0.8 * 0.05 * v["f_pente"][0]) and v["u_loc"][SUD, 0] == v["u_site"][0]
+    assert vent_de(180, l=l, date=ETE)["u_site"][0] == pytest.approx(5 * np.hypot(0.04, 0.1))
+    assert vent_de(180, l=l, date="2026-04-16")["u_site"][0] == pytest.approx(5 * np.sqrt(0.04**2 + (0.3**2 + 0.1**2) / 2))
+    assert vent_de(0, l=l)["f_pente"][0] == 1 and vent_de(0, l=l)["u_site"][0] == pytest.approx(5 * 0.04)
 
 
 def test_deviation_change_la_face_exposee():

@@ -1,6 +1,7 @@
-"""Facteurs du vent local, par direction : relief (accélération, abri, déviation) et couvert (arbres, lisières).
+"""Facteurs du vent local, par direction : relief (accélération, abri, déviation), couvert (arbres, lisières), pente.
 
-Le vent sur un bloc = vent AROME à 100 m x facteur du relief x rapport du couvert x face.
+Le vent sur un bloc = vent AROME à 100 m x racine((relief x couvert)² + pente²) x face.
+`pente` est le vent que la pression de la colline pousse entre les arbres, sur la pente au vent.
 Tout est calculé une fois, à 10 m, à partir de `sources_vent.npz` (écrit par terrain.construire),
 puis moyenné sur la grille de sortie. Les réglages se changent donc sans retélécharger le terrain.
 
@@ -19,7 +20,7 @@ from scipy import fft
 from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates
 
 log = logging.getLogger("bleau")
-COUCHES = ("f_relief", "deviation", "couvert_hiver", "couvert_ete")
+COUCHES = ("f_relief", "deviation", "couvert_hiver", "couvert_ete", "pente_hiver", "pente_ete")
 SOURCES = "sources_vent.npz"
 
 
@@ -53,11 +54,12 @@ def _prolonger(z, marge):
     return p, m
 
 
-def perturbation(z, res, amplitude, marge_m=1000.0):
+def perturbation(z, res, amplitude, marge_m=1000.0, attenuation=0.0):
     """Théorie linéaire des collines basses : fonction azimut -> (s, t).
 
     s : gain relatif dans le sens du vent ; t : composante vers la gauche du vent. Les deux viennent du
     même champ, A FFT⁻¹[FFT(z) (k·u) k / |k|], projeté sur le vent et sur sa normale.
+    attenuation (m) : hauteur de calcul ; les petites formes, d'échelle inférieure, s'effacent en exp(-hauteur |k|).
     """
     p, m = _prolonger(np.asarray(z, "float64"), round(marge_m / res))
     forme = [fft.next_fast_len(n, real=True) for n in p.shape]
@@ -65,7 +67,7 @@ def perturbation(z, res, amplitude, marge_m=1000.0):
     kx = 2 * np.pi * fft.rfftfreq(forme[1], res)[None]
     k = np.hypot(kx, ky)
     k[0, 0] = 1
-    zc = fft.rfft2(p, forme, workers=-1) * (amplitude / k)
+    zc = fft.rfft2(p, forme, workers=-1) * (amplitude / k * np.exp(-attenuation * k))
     zc[0, 0] = 0
     coupe = slice(m, m + z.shape[0]), slice(m, m + z.shape[1])
     xx, xy, yy = (fft.irfft2(zc * f, forme, workers=-1)[coupe].astype("float32")
@@ -120,14 +122,14 @@ def _sx(z, foret, res, i0, j0, fi, fj, ny, nx, azimut, dmin, dmax):
 
 
 def facteur_relief(s, t, sx, couvert, p):
-    """(facteur, déviation en degrés d'azimut) à partir du champ linéaire et de l'abri."""
+    """(facteur, déviation en degrés d'azimut, part d'abri de 0 à 1) à partir du champ linéaire et de l'abri."""
     lin = np.clip(1 + s, p["lin_min"], p["lin_max"])
     debut = p["debut_ouvert"] + couvert * (p["debut_foret"] - p["debut_ouvert"])
     plein = p["plein_ouvert"] + couvert * (p["plein_foret"] - p["plein_ouvert"])
     w = smoothstep(sx, debut, plein)
     # Vers la gauche = azimut qui diminue. Sous un décrochage, la théorie ne dit rien de la direction.
     dev = -np.degrees(np.arctan2(t, lin)) * (1 - w)
-    return (1 - w) * lin + w * p["abri"], np.clip(dev, -p["deviation_max"], p["deviation_max"])
+    return (1 - w) * lin + w * p["abri"], np.clip(dev, -p["deviation_max"], p["deviation_max"]), w
 
 
 # --- Couvert ------------------------------------------------------------------
@@ -236,6 +238,23 @@ def _lisieres(req, lam, h, ux, uy, dx, i0, j0, ny, nx):
     return res
 
 
+# --- Pente sous les arbres ----------------------------------------------------
+
+def pousse(s, lc, foret, res, sens, fenetre):
+    """(Vent poussé entre les arbres / vent à 100 m)², avant tout plafond.
+
+    La colline crée une pression -V² s, avec s le gain théorique sans amplification. Sous les arbres, son
+    gradient est équilibré par le frein du feuillage et l'inertie (Finnigan et Belcher 2004, Poggi et al. 2008) :
+    d(u²)/dx + 2 u² / Lc = 2 ds/dx, soit une relaxation de u² vers Lc ds/dx sur la longueur Lc / 2.
+    Négatif (pente sous le vent) : ramené à zéro, comme le terrain ouvert, où ce frein n'existe pas.
+    """
+    ux, uy = sens
+    vers_sud, vers_est = np.gradient(s, res)
+    cible = np.where(foret, lc * (ux * vers_est - uy * vers_sud), 0).astype("float32")
+    lam = np.where(foret, lc / 2, 0).astype("float32")
+    return np.maximum(_lisieres(cible, lam, np.zeros_like(lam), ux, uy, res, *fenetre), 0)
+
+
 # --- Chaîne -------------------------------------------------------------------
 
 def _vers_sortie(a, res, sortie):
@@ -271,10 +290,13 @@ def facteurs(src, cfg, sortie):
     for nom, pai in (("couvert_ete", ete), ("couvert_hiver", ete * part_hiver(typ, c))):
         req, w = equilibre(h, fc, pai, table, c)
         lc = np.clip(h / (c["cd"] * np.maximum(pai, 1e-3)), c["lc_min"], c["lc_max"])
-        saisons[nom] = req, np.where(w >= 0.5, 2 * lc, 0).astype("float32")
+        saisons[nom] = req, np.where(w >= 0.5, 2 * lc, 0).astype("float32"), lc, w >= 0.5
     h = h.astype("float32")
 
     champ, garde = perturbation(z, res, p["amplitude"]), {}
+    pression = perturbation(z, res, p["pression"], attenuation=p["attenuation_pression"])
+    large = slice(mz - mc, mz + ny + mc), slice(mz - mc, mz + nx + mc)          # même étendue que le couvert
+    ouvert = rapport_ouvert(c)
     demi = p["secteur"] / 2
     r = {n: np.empty((n_dir, round(ny * res / sortie), round(nx * res / sortie)), "float32") for n in COUCHES}
 
@@ -291,10 +313,16 @@ def facteurs(src, cfg, sortie):
         rayons = [abri(az + k * demi) for k in (-2, -1, 0, 1, 2)]
         sx, couv = (sum(x[k] for x in rayons) / 5 for k in (0, 1))
         s, t = (a[fen] for a in champ(az))
-        f, dev = facteur_relief(s, t, sx, couv, p)
+        f, dev, w = facteur_relief(s, t, sx, couv, p)
+        plafond, sp = ouvert * np.clip(1 + s, p["lin_min"], p["lin_max"]), pression(az)[0][large]
         r["f_relief"][d], r["deviation"][d] = _vers_sortie(f, res, sortie), _vers_sortie(dev, res, sortie)
-        for nom, (req, lam) in saisons.items():
-            r[nom][d] = _vers_sortie(_lisieres(req, lam, h, *_sens(az), res, mc, mc, ny, nx), res, sortie)
+        for nom, (req, lam, lc, foret) in saisons.items():
+            couvert = _lisieres(req, lam, h, *_sens(az), res, mc, mc, ny, nx)
+            r[nom][d] = _vers_sortie(couvert, res, sortie)
+            # Avec cette part, le vent sous les arbres ne dépasse pas celui du terrain ouvert au même endroit.
+            u2 = np.minimum(pousse(sp, lc, foret, res, _sens(az), (mc, mc, ny, nx)),
+                            np.maximum(plafond ** 2 - (f * couvert) ** 2, 0))
+            r[nom.replace("couvert", "pente")][d] = _vers_sortie((1 - w) * np.sqrt(u2), res, sortie)
         log.info("Vent : direction %d/%d", d + 1, n_dir)
     return r
 

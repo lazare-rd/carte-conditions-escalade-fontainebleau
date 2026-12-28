@@ -93,7 +93,7 @@ def test_point_et_hors_zone(client, monde):  # noqa: F811
     assert all(h is None or h <= d["heures"][k] for k, l in enumerate(d["fin_pluie"]) for h in l)
     # Le vent d'une face est bien le produit des facteurs affichés.
     v, k = d["vent"], n // 2
-    produit = v["arome"][k] * v["f_relief"][k] * v["f_couvert"][k]
+    produit = v["arome"][k] * v["f_relief"][k] * v["f_couvert"][k] * v["f_pente"][k]
     assert v["local"][k] == pytest.approx(produit, abs=0.02)
     r = client.get("/api/coordonnees", params={"q": "43.6, 1.44"})
     assert r.status_code == 422 and "hors de la zone" in r.json()["detail"]

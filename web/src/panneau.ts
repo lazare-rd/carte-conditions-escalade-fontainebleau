@@ -139,6 +139,7 @@ export function afficher(el: HTMLElement, c: Choix, changer: (d: Partial<Choix>)
       <tr><td>Vent ${nom} à 100 m<small>vient ${de(v.origine[k])}</small></td><td>${nb(v.arome[k])} m/s</td></tr>
       ${facteur("Relief", v.f_relief[k], relief(v.f_relief[k], v.origine[k], v.origine_locale[k]))}
       ${facteur("Arbres et hauteur", v.f_couvert[k], "de 100 m au niveau du bloc ; 0,48 en terrain ouvert")}
+      ${facteur("Pente au vent, sous les arbres", v.f_pente[k], "vent poussé entre les arbres par la pente ; 1 ailleurs")}
       ${facteur(`Face ${NOMS[p.faces[f]].toLowerCase()}`, q.f_face[k][f], "au vent 1, de côté 0,8, sous le vent 0,5")}
       <tr class="total"><td>Vent sur la face<small>jamais moins de 0,2 m/s</small></td><td>${nb(q.vent[k][f])} m/s</td></tr>
     </tbody></table>

@@ -492,7 +492,7 @@ def charger(cfg, zone="pilote") -> dict:
             if nom in vent.COUCHES:
                 if d.tags().get("parametres") != vent.cle(cfg):
                     raise ErreurTerrain("Réglages du vent modifiés : lancez `python -m bleau.cli vent`")
-                a = a.astype("float16")                              # 4 x 24 bandes : moitié moins de mémoire
+                a = a.astype("float16")                              # 6 x 24 bandes : moitié moins de mémoire
             return a if a.shape[0] > 1 else a[0], d.transform, tuple(d.bounds)
 
     with ThreadPoolExecutor(4) as e:                                 # la décompression ne bloque pas les autres fils

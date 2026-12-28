@@ -326,7 +326,7 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
                       "pluie_sol": _liste(d.pluie_sol), "ssrd": _liste(d.air_ssrd), "strd": _liste(d.air_strd)},
             "vent": {"arome": _liste(d.vitesse), "origine": _liste(d.origine, 0), "local": _liste(d.u_site),
                      "origine_locale": _liste(d.origine_locale, 0),
-                     "f_relief": _liste(d.f_relief), "f_couvert": _liste(d.f_couvert)},
+                     "f_relief": _liste(d.f_relief), "f_couvert": _liste(d.f_couvert), "f_pente": _liste(d.f_pente)},
             "soleil": {"visible": [None if np.isnan(v) else bool(v) for v in d.soleil_visible.values],
                        "tau_direct": _liste(d.tau_direct), "tau_diffus": _liste(d.tau_diffus)},
             "score_v0": _liste(d.score_v0),

@@ -26,7 +26,7 @@ from .meteo.interpolation import Bilineaire
 log = logging.getLogger("bleau")
 ECHELLE_SCORE, ECHELLE_VENT = 200, 20            # uint8 : score * 200, vent * 20 (m/s)
 SCORE = 3                                        # à augmenter si la formule du score change
-VERSION = 5                                      # à augmenter si le modèle change
+VERSION = 6                                      # à augmenter si le modèle change
 
 
 PASSE_MIN = pd.Timedelta("72h")                  # météo exigée avant l'affichage : sinon l'état de départ pèse trop

@@ -210,7 +210,8 @@ La fiche s'ouvre en 1 à 3 secondes :
 - **Selon le modèle météo :** voir ci-dessous.
 - **Pourquoi ce vent :** du vent prévu à 100 m au vent sur la face, facteur par facteur. Relief : plus de 1
   sur une crête, 0,25 dans un creux abrité, avec la déviation du vent si elle atteint 5°. Arbres et hauteur :
-  0,48 en terrain ouvert, 0,03 au minimum sous un couvert dense.
+  0,48 en terrain ouvert, 0,03 au minimum sous un couvert dense. Pente au vent, sous les arbres : plus de 1 là où le
+  vent monte la pente, car la colline pousse l'air entre les troncs ; 1 ailleurs.
 - **Météo et terrain :** air prévu par AROME et air corrigé sous les arbres, pluie avant et après les arbres, soleil, altitude, couvert.
 - **Courbes :** survolez pour lire les valeurs, cliquez pour aller à cette heure.
 
@@ -361,6 +362,7 @@ Pour `vent: relief`, `couvert` ou `directions`, lancez d'abord `vent`.
 | `vent: couvert: cd` | le vent en forêt paraît trop faible (baissez) ou trop fort (augmentez) |
 | `vent: couvert: hiver_feuillu` | le vent sous les feuillus nus paraît trop faible (baissez) ou trop fort (augmentez) |
 | `vent: relief: abri`, `debut_…`, `plein_…` | les creux paraissent trop ou pas assez abrités |
+| `vent: relief: pression` | en forêt, les pentes face au vent sèchent trop vite (baissez) ou trop lentement (augmentez) ; 0 supprime l'effet |
 | `mesures: actif` | pour revenir à la seule pluie prévue (`false`) |
 | `foret: humidification`, `refroidissement` | l'air en forêt paraît trop sec (augmentez) ou trop humide (baissez) |
 | `pluie: capture` | les faces au vent paraissent trop (baissez) ou pas assez (augmentez) mouillées par rapport aux autres |
@@ -412,6 +414,8 @@ et Apremont), puis lancez `terrain` (1 minute) et `calculer` (moins d'une minute
   bloc à l'autre. « Sec » veut donc dire sec en surface ; rien ne signale un grès humide à l'intérieur.
 - Vent : les seuils d'abri et la valeur 0,25 sont des hypothèses. L'air est supposé neutre : la nuit par temps
   calme, le vent près du sol est sans doute surestimé. Les tourbillons et rafales ne sont pas modélisés.
+- Vent sur les pentes boisées : la poussée de la pente au vent vient d'une théorie pour collines basses, sans mesure sur
+  des blocs. Sa force (`pression`) est donc à caler avec vos observations.
 - Le LiDAR a été volé sans feuilles (janvier à mars 2024) : la densité des feuillus peut être sous-estimée.
 - Le couvert compte tout ce qui dépasse 3 m, bâtiments compris (Barbizon).
 - La BD Forêt V2 est plus ancienne que le LiDAR : des pixels classés « ouvert » portent des arbres.

@@ -116,7 +116,7 @@ foret:
   plein_soleil: 600      # W/m², rayonnement du refroidissement maximal
   humidification: 0.3    # part x F retirée au déficit de vapeur de l'air
 
-# Vent sur une face = AROME à 100 m x relief x couvert x face. `relief`, `couvert` et `directions`
+# Vent sur une face = AROME à 100 m x racine((relief x couvert)² + pente²) x face. `relief`, `couvert` et `directions`
 # servent à des couches calculées d'avance : après un changement, lancez `vent`, puis `calculer`.
 vent:
   u_min: 0.2             # m/s, plancher au niveau de la face
@@ -140,6 +140,9 @@ vent:
     debut_ouvert: 8
     plein_ouvert: 17
     abri: 0.25
+    # Pente au vent sous les arbres : la colline crée une pression qui pousse l'air entre les troncs.
+    pression: 1.0        # 1 = théorie, non calée sur des mesures ; 0 = effet supprimé
+    attenuation_pression: 20   # m, environ la hauteur des arbres : les formes plus petites ne comptent presque pas
   couvert:
     hauteur: 1.5         # m, milieu d'un bloc
     reference: 100       # m, niveau du vent AROME utilisé

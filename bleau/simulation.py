@@ -170,7 +170,7 @@ def simuler_point(cfg, serie: xr.Dataset, couches, lat, lon, n_pas=None, **chang
     vide = lambda a: np.concatenate([np.full((1, *a.shape[1:]), np.nan), a])
     for n in ("sw", "lw", "u_loc", "pluie", "f_face"):
         ds[f"{n}_face"] = (dims[1:], vide(np.stack([f[n][:, 0] for f in par_heure])))
-    for n in ("u_site", "vitesse", "origine", "origine_locale", "f_relief", "f_couvert", "pluie_sol", "direct_normal",
+    for n in ("u_site", "vitesse", "origine", "origine_locale", "f_relief", "f_couvert", "f_pente", "pluie_sol", "direct_normal",
               "tau_direct", "tau_diffus", "soleil_visible"):
         ds[n] = ("heure", vide(np.array([float(f[n][0]) for f in par_heure])))
     for n, v in met.items():

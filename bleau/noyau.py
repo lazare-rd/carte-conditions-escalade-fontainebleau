@@ -36,7 +36,7 @@ _NOMS = ("T1 E1 U1 V1 X1 Y1 SSRD STRD PLUIE "                   # météo de l'h
          "T0 E0 U0 V0 X0 Y0 "                                    # heure précédente (T et E : air sous les arbres)
          "P00 P01 P10 P11 DALT COUV SVF VUE CMOY TYPE "          # poids, terrain
          "FFORET TAUDIF CAPA PART TAUDIR "                       # selon le type d'arbre
-         "TM VIT ORI FRAC REL DEV CHIV CETE SITE LOC COSL SINL DIRECT DIFFUS SOL CORPS "
+         "TM VIT ORI FRAC REL DEV CHIV CETE PHIV PETE SITE LOC COSL SINL DIRECT DIFFUS SOL CORPS "
          "RESERV FILM SCORE0 TROP LIBRE DERIVE "
          "TS TD W RAD H G EAU ROSEE AMIN CMIN BAS HAUT GEL VENT "
          "UF PF").split()                                        # UF et PF : une colonne par face, 5 chacune
@@ -79,6 +79,8 @@ class Lieu(NamedTuple):
     deviation: np.ndarray
     hiver: np.ndarray
     ete: np.ndarray
+    pente_hiver: np.ndarray
+    pente_ete: np.ndarray
 
 
 class Heures(NamedTuple):
@@ -116,7 +118,8 @@ def lieu(couches, idx) -> Lieu:
         return np.take(a.reshape(-1, couches["altitude"].size), idx, axis=1).astype("float32")
     local = lire("couvert_local")[0]
     return Lieu(lire("altitude")[0], local, (local + lire("couvert_amont").mean(0)) / 2, lire("svf")[0], lire("type")[0],
-                *(lire(n) for n in ("horizon", "f_relief", "deviation", "couvert_hiver", "couvert_ete")))
+                *(lire(n) for n in ("horizon", "f_relief", "deviation", "couvert_hiver", "couvert_ete", "pente_hiver",
+                                    "pente_ete")))
 
 
 def saisons(heures, cfg):
@@ -298,18 +301,26 @@ def _vent(B, m, b0, l, feuilles, r):
         _melanger(B, DEV, l.deviation, a, b, debut, i, b0)
         if feuilles < F(1):
             _melanger(B, CHIV, l.hiver, a, b, debut, i, b0)
+            _melanger(B, PHIV, l.pente_hiver, a, b, debut, i, b0)
         if feuilles > F(0):
             _melanger(B, CETE, l.ete, a, b, debut, i, b0)
+            _melanger(B, PETE, l.pente_ete, a, b, debut, i, b0)
+    # relief x couvert, puis le vent poussé par la pente : somme des carrés, comme forcages.facteur_pente.
     if feuilles <= F(0):
         for i in range(m):
-            B[SITE + i] = B[VIT + i] * B[REL + i] * B[CHIV + i]
+            x = B[REL + i] * B[CHIV + i]
+            B[SITE + i] = B[VIT + i] * np.sqrt(x * x + B[PHIV + i] * B[PHIV + i])
     elif feuilles >= F(1):
         for i in range(m):
-            B[SITE + i] = B[VIT + i] * B[REL + i] * B[CETE + i]
+            x = B[REL + i] * B[CETE + i]
+            B[SITE + i] = B[VIT + i] * np.sqrt(x * x + B[PETE + i] * B[PETE + i])
     else:
         for i in range(m):
-            B[SITE + i] = B[VIT + i] * B[REL + i] * np.exp(
+            B[SITE + i] = B[REL + i] * np.exp(
                 (F(1) - feuilles) * np.log(_max(B[CHIV + i], F(1e-9))) + feuilles * np.log(_max(B[CETE + i], F(1e-9))))
+        for i in range(m):
+            u2 = (F(1) - feuilles) * B[PHIV + i] * B[PHIV + i] + feuilles * B[PETE + i] * B[PETE + i]
+            B[SITE + i] = B[VIT + i] * np.sqrt(B[SITE + i] * B[SITE + i] + u2)
     for i in range(m):
         # Direction locale = origine + déviation ; sinus et cosinus par rotation du vecteur vent.
         inv = F(1) / _max(B[VIT + i], F(1e-12))
