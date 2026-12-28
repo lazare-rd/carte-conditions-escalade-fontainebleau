@@ -113,9 +113,8 @@ def main(argv=None):
         elif a.cmd == "servir":
             import uvicorn
 
-            from .api import WEB, creer
-            if not WEB.exists():
-                raise ValueError("Interface non construite : cd web && npm install && npm run build")
+            from .api import creer, verifier_interface
+            verifier_interface()
             print(f"Application : http://127.0.0.1:{cfg['serveur']['port']}")
             app = creer(cfg, zone)
 

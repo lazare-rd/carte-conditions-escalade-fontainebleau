@@ -25,6 +25,20 @@ from .physique import es_kpa, point_de_rosee
 WEB = config.RACINE / "web" / "dist"
 
 
+def verifier_interface(web=None):
+    """Refuse une interface absente, ou construite avant la dernière modification de ses sources.
+
+    Une page d'une autre version lit des champs que l'API n'envoie plus, et échoue sans explication.
+    """
+    web = web or WEB
+    page, commande = web / "index.html", "cd web && npm install && npm run build"
+    if not page.exists():
+        raise ValueError(f"Interface non construite : {commande}")
+    sources = [web.parent / "index.html", web.parent / "package-lock.json", *(web.parent / "src").glob("*")]
+    if max((f.stat().st_mtime for f in sources if f.exists()), default=0) > page.stat().st_mtime:
+        raise ValueError(f"Interface plus ancienne que le code : {commande}")
+
+
 class Observation(BaseModel):
     lat: float
     lon: float
@@ -60,7 +74,10 @@ def creer(cfg=None, zone="pilote") -> FastAPI:
         origine = req.headers.get("origin")
         if req.method != "GET" and origine and origine.split("//")[-1] != req.headers.get("host"):
             return JSONResponse({"detail": "Origine refusée"}, 403)
-        return await suite(req)
+        r = await suite(req)
+        if r.headers.get("content-type", "").startswith("text/html"):
+            r.headers["Cache-Control"] = "no-cache"      # sinon le navigateur peut garder la page d'avant une mise à jour
+        return r
 
     @app.exception_handler(ValueError)
     @app.exception_handler(terrain.ErreurTerrain)

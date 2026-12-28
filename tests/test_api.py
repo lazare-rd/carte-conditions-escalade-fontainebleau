@@ -175,3 +175,24 @@ def test_secteurs_d_horizon():
     assert donnees.champ_terrain(c, "relief_horizon", "dir_2") > 0
     assert donnees.champ_terrain(c, "relief_horizon", "dir_6") == 0
     assert donnees.champ_terrain(c, "arbres_amont", "dir_3") == pytest.approx(30)
+
+
+def test_interface_perimee_refusee(tmp_path):
+    import os
+    web, source = tmp_path / "web" / "dist", tmp_path / "web" / "src" / "main.ts"
+    with pytest.raises(ValueError, match="non construite"):
+        api.verifier_interface(web)
+    for f in (web / "index.html", source):
+        f.parent.mkdir(parents=True)
+        f.write_text("")
+    os.utime(source, (1000, 1000))
+    api.verifier_interface(web)
+    os.utime(web / "index.html", (500, 500))
+    with pytest.raises(ValueError, match="plus ancienne"):
+        api.verifier_interface(web)
+
+
+def test_page_jamais_gardee_en_cache(cfg, monkeypatch, tmp_path):
+    (tmp_path / "index.html").write_text("<p>page</p>")
+    monkeypatch.setattr(api, "WEB", tmp_path)
+    assert TestClient(api.creer(cfg)).get("/").headers["cache-control"] == "no-cache"

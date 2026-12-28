@@ -293,7 +293,8 @@ et Apremont), puis lancez `terrain` (1 minute) et `calculer` (moins d'une minute
 
 | Message ou symptôme | Solution |
 |---|---|
-| « Interface non construite » | refaites l'étape 3 de l'installation |
+| « Interface non construite » ou « plus ancienne que le code » | après l'installation ou un `git pull` : `cd web && npm install && npm run build`, puis relancez `servir` |
+| « can't access property … is undefined » en plaçant un point | même cause, page d'une ancienne version : reconstruisez l'interface comme ci-dessus, relancez `servir` et rechargez avec `Ctrl+Maj+R` |
 | « Serveur injoignable » | `servir` est arrêté : relancez-le |
 | « address already in use » | l'application tourne déjà, ou changez `serveur: port` |
 | « hors de la zone calculée » | le point est hors du cadre noir de la carte |
