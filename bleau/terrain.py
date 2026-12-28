@@ -481,8 +481,9 @@ def couvert_connu(couches) -> np.ndarray:
 
 
 def charger(cfg, zone="pilote") -> dict:
-    dossier, r = cfg["chemins"]["donnees"] / "terrain" / zone, {}
-    for nom in COUCHES:
+    dossier = cfg["chemins"]["donnees"] / "terrain" / zone
+
+    def lire(nom):
         f = dossier / f"{nom}.tif"
         if not f.exists():
             raise ErreurTerrain(f"Couche absente : {f}. Lancez `python -m bleau.cli terrain`")
@@ -491,7 +492,9 @@ def charger(cfg, zone="pilote") -> dict:
             if nom in vent.COUCHES:
                 if d.tags().get("parametres") != vent.cle(cfg):
                     raise ErreurTerrain("Réglages du vent modifiés : lancez `python -m bleau.cli vent`")
-                a = a.astype("float16")                          # 4 x 24 bandes : moitié moins de mémoire
-            r[nom] = a if a.shape[0] > 1 else a[0]
-            r["transform"], r["emprise"] = d.transform, tuple(d.bounds)
-    return r
+                a = a.astype("float16")                              # 6 x 24 bandes : moitié moins de mémoire
+            return a if a.shape[0] > 1 else a[0], d.transform, tuple(d.bounds)
+
+    with ThreadPoolExecutor(4) as e:                                 # la décompression ne bloque pas les autres fils
+        lues = list(e.map(lire, COUCHES))
+    return {**{n: l[0] for n, l in zip(COUCHES, lues)}, "transform": lues[-1][1], "emprise": lues[-1][2]}

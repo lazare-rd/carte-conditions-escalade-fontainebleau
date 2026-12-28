@@ -30,6 +30,53 @@ Pour installer et utiliser l'application, voir le [README](../README.md).
     donc par rapport au nord vrai (la grille conique tourne de 8,7° ici) ; par ciel clair, le rayonnement vaut 0,99 (ICON-D2) et 1,01 (DMI)
     fois la théorie : pas de correction × 1,296 pour eux.
 
+## Pluie mesurée
+
+`bleau/meteo/mesures.py`. `archive.serie` remplace la pluie prévue par la pluie mesurée, heure par heure, pour tous les
+modèles, et l'indique dans `pluie_source` (0 prévue, 1 stations, 2 radar). Rien d'autre ne change dans le calcul.
+
+**Sources des stations** (Licence Ouverte 2.0), réunies dans `meteo/mesures/stations.csv`, 100 jours gardés :
+
+- Fichiers horaires par département (« données climatologiques de base »), sans clé, publiés une fois par jour. Leur nom
+  contient les deux dernières années : au 1er janvier, celui de l'année d'avant est essayé aussi.
+- API `DPPaquetObs/v2`, avec clé : mesure disponible 2 à 5 min après l'heure, sur 5 jours environ (constaté le 28/12/2026 ;
+  la documentation dit 24 h). Les fichiers publics complètent au-delà.
+
+**Fausses pluies :** 58 des 270 heures de pluie de Fontainebleau (octobre à décembre 2026) sont un seul basculement
+d'auget de 0,2 mm, isolé. Il est retiré s'il n'a plu ni à cette station l'heure d'avant ou d'après, ni ailleurs à une heure près.
+
+**Répartition :** en chaque maille, moyenne des stations (77 et 91, à 45 km au plus) pondérée par `1 / distance³`.
+
+Vérifié du 1/10 au 27/12/2026, en cachant tour à tour Fontainebleau, Milly, Nemours et Courdimanche, puis en comparant à
+leur mesure (runs AROME de 6 h en 6 h, verdict « sec » du score V0) :
+
+| Pluie utilisée | Verdict faux | dont « sec » à tort | Écart moyen sur 48 h |
+|---|---|---|---|
+| Prévue par AROME | 16,5 % | 8,7 % | 1,7 mm |
+| Mesurée par les autres stations | 9,8 % | 3,0 % | 0,8 mm |
+
+L'exposant 3 a été choisi sur cette même période, parmi d'autres méthodes (exposants 1 et 2, station la plus proche, correction
+d'AROME par les écarts aux stations) : le gain réel peut être un peu plus faible. Corriger AROME plutôt que le
+remplacer donnait 14 % de verdicts faux.
+
+**Radar :** mosaïque `LAME_D_EAU` de l'API `DPRadar/v1` (ODIM HDF5, 500 m, cumul de 5 min), lue toutes les 5 min faute d'archive,
+moyennée sur les mailles d'AROME (`radar_*.npz`, un par heure). Une heure compte à partir de 10 images sur 12. Le radar donne la forme
+de la pluie, les stations de la zone sa quantité : l'écart entre chaque station et sa maille est réparti en `1 / distance³`, puis
+ajouté (`corriger_radar`). Avec moins de 3 stations, ou avant leur mesure (2 à 5 min après l'heure), le radar est pris seul.
+
+Pourquoi : le 28/12/2026 de 22 h à 22 h 30 UTC, sur 1 200 stations de France, une dizaine de stations voisines (Creuse, Corrèze) mesuraient
+0,2 à 0,4 mm là où le radar ne voyait rien, sans doute de la bruine sous son faisceau. Le radar seul aurait donné un rocher
+sec à tort. Cette demi-heure était presque sèche partout : le gain sous une vraie pluie n'est pas vérifié.
+
+**Choix des stations :** celles que l'utilisateur écarte sont dans `meteo/mesures/ecartees.json`, toujours téléchargées mais
+retirées avant la répartition. `GET /api/stations` donne la part de chacune (poids moyen sur les mailles de la zone, parmi les
+stations qui ont mesuré ces 48 h) ; `PUT /api/stations/{id}` change le choix. Les cartes notent le choix avec lequel elles
+sont calculées (`stations_ecartees`) : s'il a changé, `/api/etat` répond `stations_a_jour: false` et l'interface propose
+`POST /api/calcul`. Les états sauvegardés ne resservent pas, puisque la météo passée a changé.
+
+**Température, humidité et vent ne sont pas corrigés.** Aux mêmes stations, corriger la température par l'erreur des 6 dernières
+heures la réduit de 0,8 à 0,6 ou 0,7 °C pendant 3 h, et n'apporte presque rien après 6 h.
+
 ## Couches de terrain
 
 Grille Lambert-93 à 25 m, GeoTIFF dans `donnees/terrain/<zone>/`. Sources IGN, Licence Ouverte 2.0 :
@@ -62,6 +109,7 @@ Les équations sont commentées dans le code, et tous les paramètres sont dans 
 - `bleau/forcages.py` : soleil (Erbs, horizon, couvert), infrarouge, vent par face, pluie.
 - `bleau/rocher.py` : bilan d'eau en surface et d'énergie d'une face, pas de 10 min, semi-implicite.
 - `bleau/simulation.py` : enchaînement horaire, départs sec et saturé, score V0.
+- `bleau/noyau.py` : les mêmes équations, compilées ensemble pour les cartes (voir « Calcul sur la grille »).
 
 Choix faits là où la spec laissait une liberté :
 
@@ -185,13 +233,21 @@ les pentes au vent de 5 à 10°, à 1,8-2,1 au-delà ; écart de 0,1 m/s au plus
 ## Calcul sur la grille
 
 `bleau/grille.py` simule tous les pixels, un modèle météo après l'autre (résultats d'AROME dans `resultats/<zone>/`, des autres dans
-`resultats/<zone>/<modèle>/`), par blocs de 40 000 points, depuis le début de l'historique.
+`resultats/<zone>/<modèle>/`), à partir de 16 jours avant l'affichage au plus : la météo plus ancienne n'a plus d'effet.
+Le terrain n'est lu qu'une fois pour tous les modèles.
 Il garde l'état du rocher à minuit des derniers jours et repart du plus récent qui précède
 l'affichage, à condition que ni les paramètres, ni le terrain, ni la météo passée n'aient changé.
 Seuls les pixels de forêt (BD Forêt) et ceux à moins de 50 m sont calculés : 836 663 sur 1 577 600. Les
 tableaux n'ont pas d'axes y, x mais un axe « pixel actif », dont `actifs.npy` donne la position.
-Mesuré sur 4 cœurs : 576 s pour 381 h, 158 s avec reprise, 2,7 Go de mémoire au plus, 1,3 Go
-par run et 135 Mo par état. Sur la zone pilote : 35 s.
+
+Le calcul est dans `bleau/noyau.py`, compilé par numba. Chaque cœur prend 256 points et déroule toutes les heures sans sortir
+du cache ; les boucles sont vectorisées, en float32. Quand les départs sec et saturé diffèrent de moins de 0,001 °C et
+0,0001 mm (0,5 unité de score au plus), un seul est calculé. Écart avec les fonctions de référence, en float64 : 1 unité au
+plus (1/200 de score, 1/20 m/s), sur moins de 0,1 % des valeurs ; moins d'un motif sur 100 000 change, pile sur un seuil.
+
+Mesuré sur 4 cœurs, par modèle, sur 824 317 pixels (zone pilote répétée) : 8 s pour 381 h (389 s avant ce noyau), 3,4 s avec reprise (96 s avant).
+S'y ajoutent 3 à 4 s communes à tous les modèles, et environ 15 s de compilation au premier lancement. 2,8 Go de mémoire au plus,
+1,3 Go par run et 135 Mo par état. Mesures faites avant l'ajout des couches `pente`, qui demandent environ 0,3 Go de plus (calculé). La reprise passe la moitié de son temps à lire l'archive météo et à écrire les fichiers.
 
 ## Interface
 
@@ -242,6 +298,9 @@ environ 200 Ko, est chargée par le navigateur depuis `assets.boolder.com` sans 
 
 `servir` dans un terminal, `cd web && npm run dev` dans un autre. Tests, sans réseau :
 `.venv/bin/python -m pytest`.
+
+**Les équations existent en deux versions** : `forcages.py`, `simulation.py` et `rocher.py` servent à la fiche d'un point et de référence ;
+`noyau.py` sert aux cartes. Changez les deux : `tests/test_noyau.py` échoue si elles diffèrent.
 
 Si vous modifiez le modèle dans le code, augmentez `VERSION` dans `bleau/grille.py` : les états
 sauvegardés ne seront pas réutilisés. Un changement de `config.yaml` est détecté tout seul.

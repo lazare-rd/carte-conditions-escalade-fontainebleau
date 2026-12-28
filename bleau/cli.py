@@ -32,6 +32,15 @@ def _autres_modeles(cfg, jours):
         print(f"{cfg['comparaison'][modele]['nom']} : {n if isinstance(n, str) else f'{n} run(s) ajoutés'}")
 
 
+def _mesurer(cfg, jours=None):
+    from .meteo.mesures import completer
+    try:
+        with _verrou(cfg, "mesures"):
+            print(completer(cfg, jours))
+    except SystemExit as e:                          # `mesurer` tourne aussi toutes les 5 min, à part
+        print(e)
+
+
 def _tableau(ds, titre):
     print(titre)
     print(f"  {'variable':<8}{'unité':<8}{'min':>9}{'moyenne':>10}{'max':>9}   valeurs absentes")
@@ -54,6 +63,7 @@ def main(argv=None):
     t.add_argument("--jours", type=int, help="remonte plus loin (amorçage, environ 110 Mo par run)")
     a = s.add_parser("amorcer", help="récupère l'historique depuis l'archive publique Open-Meteo")
     a.add_argument("--jours", type=int)
+    s.add_parser("mesurer", help="ajoute la pluie mesurée : stations, et radar avec une clé Météo-France (cron, 5 min)")
     i = s.add_parser("importer", help="importe un GRIB1/GRIB2")
     i.add_argument("fichier")
     r = s.add_parser("resume", help="variables, unités, min/max d'un run ou de l'historique")
@@ -84,6 +94,7 @@ def main(argv=None):
                 faits = telecharger_recents(cfg, jours=a.jours)
                 n = completer_vent100(cfg, a.jours)
                 _autres_modeles(cfg, a.jours)
+            _mesurer(cfg, a.jours)
             print(f"{len(faits)} run(s) récents dans l'archive, vent à 100 m ajouté à {n} run(s)")
             return 0 if faits else 1
         if a.cmd == "amorcer":
@@ -92,6 +103,9 @@ def main(argv=None):
                 print(amorcer(cfg, a.jours))
                 print(f"Vent à 100 m ajouté à {completer_vent100(cfg, a.jours)} run(s)")
                 _autres_modeles(cfg, a.jours)
+            _mesurer(cfg, a.jours)
+        elif a.cmd == "mesurer":
+            _mesurer(cfg)
         elif a.cmd == "importer":
             from .meteo.grib import importer
             runs = archive.lister(cfg)
@@ -116,11 +130,12 @@ def main(argv=None):
                 archive.verifier_modele(cfg, a.modele)
             code = 0
             with _verrou(cfg, "calcul"):
+                prete = grille.preparer(cfg, zone)
                 for modele, nom in archive.modeles(cfg).items():
                     if a.modele not in (None, modele):
                         continue
                     try:
-                        m = grille.calculer(cfg, zone, not a.tout, modele)
+                        m = grille.calculer(cfg, zone, not a.tout, modele, prete)
                     except (ValueError, OSError) as e:       # un modèle en panne n'empêche pas les autres
                         print(f"Erreur, {nom} : {e}", file=sys.stderr)
                         code = 2
@@ -182,6 +197,8 @@ def main(argv=None):
             _tableau(h, f"\nHistorique {h.heure.values[0]!s:.16} → {h.heure.values[-1]!s:.16} UTC "
                         f"({len(h.heure)} h, {len(runs)} runs)")
             m = h.attrs["heures_manquantes"]
+            n = [int((h.pluie_source == k).sum()) for k in (2, 1)]
+            print(f"  pluie mesurée : {n[0]} h par le radar, {n[1]} h par les stations")
             print(f"  heures incomplètes : {len(m)} {m[:12]}")
     except (ValueError, OSError, RuntimeError) as e:
         print(f"Erreur : {e}", file=sys.stderr)

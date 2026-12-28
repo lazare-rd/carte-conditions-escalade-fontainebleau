@@ -35,6 +35,16 @@ amorcage:
   grille_lon0: -12.0
   grille_pas: 0.025
 
+# Pluie mesurée : elle remplace la pluie prévue dans le passé, pour tous les modèles (voir docs/TECHNIQUE.md).
+# En direct et avec le radar, il faut une clé Météo-France gratuite : voir le README.
+mesures:
+  actif: true
+  departements: [77, 91]
+  rayon_km: 45           # stations retenues autour du centre de la zone
+  stations_min: 3        # en dessous, l'heure garde la pluie prévue
+  puissance: 3           # poids d'une station = 1 / distance^puissance ; choisi sur l'automne 2026
+  images_min: 10         # images radar exigées par heure, sur 12
+
 # Modèles proposés en plus d'AROME, sur la carte et sur la fiche d'un point. Copies d'Open-Meteo,
 # ramenées à la grille ci-dessus. Pour en retirer un, supprimez son bloc.
 comparaison:
@@ -183,7 +193,7 @@ score:
   seuil_incertain: 0.1   # écart entre départ sec et départ saturé
 
 grille:
-  bloc_points: 40000     # points calculés ensemble ; borne la mémoire
+  bloc_points: 40000     # points voisins qui partagent la même position du soleil
   heures_passees: 24     # heures conservées avant le run, pour l'affichage
   marge_foret: 50        # m, on calcule la forêt (BD Forêt) et ce qui l'entoure à cette distance
   etats_gardes: 4        # jours d'états sauvegardés pour la reprise

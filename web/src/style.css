@@ -145,6 +145,23 @@ fieldset label { color: var(--encre); font-size: 14px; }
 .bloc figcaption { position: absolute; right: 0; bottom: 0; background: #fffc; font-size: 11px; padding: 0 6px; }
 .voisins { margin-top: 8px; font-size: 13px; color: var(--gris); }
 .voisins button { min-height: 26px; padding: 1px 7px; margin: 2px 4px 2px 0; font-size: 13px; color: var(--encre); }
+.aide { font-size: 12px; color: var(--gris); }
+#liste-stations { max-height: 260px; }
+#liste-stations li { align-items: flex-start; gap: 8px; padding: 4px 0; border-top: 1px solid var(--trait); }
+#liste-stations input { margin: 4px 0 0; accent-color: var(--accent); flex: none; }
+#liste-stations button { padding: 0; min-height: 0; flex: 1; text-align: left; }
+#cadrer-stations { margin-top: 6px; }
+#perimees { background: #e8f1fc; border-radius: 6px; padding: 8px 10px; font-size: 13px; }
+#perimees.echec { background: #fdeaea; }
+#perimees button { margin-top: 6px; }
+.station { width: 18px; height: 18px; min-height: 0; padding: 0; border: 0; background: none; }
+.station:hover { background: none; }
+.station svg { display: block; width: 18px; height: 22px; margin-top: -4px; filter: drop-shadow(0 0 1.5px #0009); }
+.station path { fill: #0b6e99; stroke: #fff; stroke-width: 1.5; }
+.station.ignoree path { fill: #fff; stroke: #5c5c5c; stroke-width: 2; stroke-dasharray: 2.5 1.5; }
+.bulle-station .maplibregl-popup-content { font: 13px/1.4 system-ui, sans-serif; padding: 10px 12px; display: grid; gap: 4px; }
+.bulle-station h2 { font-size: 14px; padding-right: 14px; }
+.bulle-station .maplibregl-popup-close-button { min-height: 0; border: 0; }
 .lieu { display: flex; align-items: center; gap: 4px; min-height: 0; padding: 0; border: 0; background: none; font-size: 12px; font-weight: 600;
   text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff; }
 .lieu:hover { background: none; }
