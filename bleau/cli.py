@@ -116,11 +116,12 @@ def main(argv=None):
                 archive.verifier_modele(cfg, a.modele)
             code = 0
             with _verrou(cfg, "calcul"):
+                prete = grille.preparer(cfg, zone)
                 for modele, nom in archive.modeles(cfg).items():
                     if a.modele not in (None, modele):
                         continue
                     try:
-                        m = grille.calculer(cfg, zone, not a.tout, modele)
+                        m = grille.calculer(cfg, zone, not a.tout, modele, prete)
                     except (ValueError, OSError) as e:       # un modèle en panne n'empêche pas les autres
                         print(f"Erreur, {nom} : {e}", file=sys.stderr)
                         code = 2
