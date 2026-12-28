@@ -81,8 +81,16 @@ def _meteo(ds, couche):
     return ds[{"meteo_t": "t2m"}.get(couche, couche[6:])].values
 
 
-def catalogue(serie, heures, couches) -> list[dict]:
-    """Description des couches pour l'interface. Une échelle vaut pour toutes les heures affichées."""
+def catalogue(serie, heures, couches, modele=None) -> list[dict]:
+    """Description des couches pour l'interface. modele : nom d'un autre modèle qu'AROME. Une échelle vaut pour toutes les heures affichées."""
+    def note(id_, n):
+        if modele is None:
+            return n
+        if id_ == "meteo_vent100":
+            return (f"Vent {modele} à 100 m au-dessus du sol, ramené aux mailles d'AROME (environ 2,5 km). La flèche montre "
+                    "où va le vent. C'est lui que le modèle ramène au niveau du bloc.")
+        return n.replace(_MAILLE, f"Valeur {modele} ramenée aux mailles d'AROME (environ 2,5 km), avant toute autre correction.")
+
     r = []
     s = serie.sel(heure=serie.heure.isin(np.array(heures, "datetime64[ns]")))
     for id_, c in CHAMPS_METEO.items():
@@ -91,8 +99,9 @@ def catalogue(serie, heures, couches) -> list[dict]:
         lo, hi = (float(v.min()), float(v.max())) if v.size else (0.0, 0.0)
         bas = 0.0 if c["zero"] else np.floor(lo / c["pas"]) * c["pas"]
         haut = max(np.ceil(hi / c["pas"]) * c["pas"], bas + c["pas"])
-        r.append({"id": id_, "groupe": METEO, "vues": SEULE, "min": bas, "max": haut,
-                  **{k: c[k] for k in ("nom", "unite", "dec", "couleurs", "note")}})
+        r.append({"id": id_, "groupe": f"Météo {modele}" if modele else METEO, "vues": SEULE,
+                  "min": bas, "max": haut, "note": note(id_, c["note"]),
+                  **{k: c[k] for k in ("nom", "unite", "dec", "couleurs")}})
     for id_, c in CHAMPS_TERRAIN.items():
         d = {"id": id_, "vues": SEULE, **c}
         if id_ == "relief_altitude":

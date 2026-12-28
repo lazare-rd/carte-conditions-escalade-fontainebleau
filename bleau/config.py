@@ -14,6 +14,7 @@ def charger(chemin: str | Path | None = None) -> dict:
     cfg = yaml.safe_load(chemin.read_text(encoding="utf-8"))
     donnees = Path(cfg["chemins"]["donnees"])
     cfg["chemins"]["donnees"] = donnees if donnees.is_absolute() else chemin.parent / donnees
+    cfg["comparaison"] = cfg.get("comparaison") or {}
     z = cfg["zone"]
     if not (z["lat_min"] < z["lat_max"] and z["lon_min"] < z["lon_max"]):
         raise ValueError("Zone invalide dans la configuration : min doit être inférieur à max")

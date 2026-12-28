@@ -73,7 +73,8 @@ conservé sur le disque.
 .venv/bin/python -m bleau.cli telecharger
 ```
 
-**2. Calculer les cartes** : environ 10 minutes la première fois, puis 2 à 3 minutes.
+**2. Calculer les cartes**, pour les trois modèles météo : pour chacun, environ 10 minutes la première fois, puis 2 à 3
+minutes. Pour aller plus vite, ajoutez `--modele arome0025` (ou `icond2`, `dmi`) : un seul modèle est mis à jour.
 
 ```bash
 .venv/bin/python -m bleau.cli calculer
@@ -100,6 +101,10 @@ couvre environ 2 jours.
 ## Lire la carte
 
 La barre du bas change l'heure affichée (heure de Paris), des 24 h précédant la prévision jusqu'à sa fin.
+
+**Modèle météo** : AROME, ICON-D2 ou HARMONIE DMI. Le choix vaut pour tout ce qui suit : score, vent, couches météo,
+heures disponibles et fiche d'un point. L'heure affichée est gardée si la nouvelle prévision la contient. Un modèle
+grisé n'a pas encore de cartes : lancez `calculer`.
 
 **Couche**
 - **Score du bloc (V1) :** le modèle complet, avec terrain, soleil, vent local et séchage de chaque face.
@@ -131,11 +136,11 @@ Le menu « Couche » affiche aussi ce que lit le modèle :
 
 | Groupe | Couches |
 |---|---|
-| Météo AROME (GRIB) | température, humidité, vent à 10 m et à 100 m, pluie, rayonnement solaire, infrarouge du ciel |
+| Météo (modèle choisi) | température, humidité, vent à 10 m et à 100 m, pluie, rayonnement solaire, infrarouge du ciel |
 | Arbres (IGN) | type de forêt, couvert à 20 m, couvert à 100 m par direction, vent restant sous les arbres en été et en hiver |
 | Relief (IGN) | altitude, hauteur de l'horizon par direction, effet du relief sur le vent, ciel visible |
 
-- La météo garde ses mailles d'origine, d'environ 2,5 km, avec la valeur écrite dans chacune. Elle suit
+- La météo d'AROME garde ses mailles d'origine, d'environ 2,5 km ; celle des autres modèles est ramenée à ces mêmes mailles. La valeur est écrite dans chacune. La météo suit
   le curseur des heures ; les arbres et le relief ne changent pas.
 - Passez le curseur sur la carte : la valeur et le score du bloc à cet endroit s'affichent sous la
   légende. Sur écran tactile, touchez la carte.
@@ -160,6 +165,7 @@ La fiche s'ouvre en 1 à 3 secondes :
 - **Pluie reçue en 48 h :** quantité tombée sur la face choisie, part poussée par le vent, d'où venait ce vent
   et heure à laquelle l'essentiel (90 %) était tombé. Une face peut rester mouillée à cause d'un vent de la veille, même s'il a tourné
   depuis. La courbe du même nom compare les cinq faces.
+- **Selon le modèle météo :** voir ci-dessous.
 - **Pourquoi ce vent :** du vent prévu à 100 m au vent sur la face, facteur par facteur. Relief : plus de 1
   sur une crête, 0,25 dans un creux abrité, avec la déviation du vent si elle atteint 5°. Arbres et hauteur :
   0,48 en terrain ouvert, 0,03 au minimum sous un couvert dense.
@@ -175,6 +181,36 @@ chacun : un rocher sec en plein été peut avoir un score de 1.
 |---|---|---|
 | Film d'eau | surface sans eau | surface mouillée (0,05 mm ou plus) |
 | Condensation | roche à 2 °C ou plus au-dessus du point de rosée | roche au point de rosée ou en dessous |
+
+### Enregistrer ses lieux
+
+Pour retrouver un secteur ou un bloc sans ressaisir ses coordonnées :
+
+- depuis la fiche d'un point, « Enregistrer ce lieu », puis donnez-lui un nom ;
+- ou dans « Mes lieux », « + Ajouter un lieu », avec un nom et des coordonnées GPS.
+
+Vos lieux restent enregistrés d'une fois sur l'autre et apparaissent sur la carte. Cliquez sur leur nom, dans la liste ou sur
+la carte, pour ouvrir leur fiche ; ✎ change le nom ou la position, ✕ supprime. Un lieu doit être dans le cadre noir de la carte.
+
+### Comparer les modèles météo
+
+La carte et la fiche suivent le modèle choisi dans le menu. Quelques secondes après l'ouverture de la fiche, le même point est
+aussi calculé avec les deux autres : la section « Comparaison des modèles » les montre toujours tous. À côté d'AROME :
+
+| Modèle | Service | Maille | Prévision | Intérêt |
+|---|---|---|---|---|
+| ICON-D2 | allemand (DWD) | 2,1 km | 48 h | conçu indépendamment d'AROME |
+| HARMONIE DMI | danois (DMI) | 2 km | 60 h | de la même famille qu'AROME, donc moins indépendant |
+
+- **« Sec selon 2 modèles sur 3 »** : les modèles ne sont pas d'accord, la prévision est incertaine. S'ils sont d'accord, elle
+  est plus solide, pas certaine.
+- « Sec » a le même sens que dans la colonne « Séchage restant », pour la face choisie.
+- La pluie des dernières 48 h est celle que chaque modèle a prévue, pas une mesure.
+- Un modèle absent ou trop ancien est signalé dans sa ligne ; la carte et les autres modèles restent utilisables.
+
+`telecharger` et `amorcer` mettent ces modèles à jour. Il faut 72 h de passé : **sur une installation existante, le premier
+`telecharger` récupère 14 jours**, ce qui prend quelques minutes de plus. Pour retirer un modèle, supprimez son
+bloc dans `comparaison`, dans `config.yaml`.
 
 ## Noter ses observations
 
@@ -234,13 +270,13 @@ Ou en ligne de commande, suivi de `calculer` :
 | Commande | Effet |
 |---|---|
 | `servir` | lance l'application |
-| `telecharger` | dernière prévision Météo-France, et début des précédentes |
+| `telecharger` | dernière prévision Météo-France, début des précédentes, et runs manquants des autres modèles |
 | `telecharger --jours 14` | historique depuis Météo-France : plus précis qu'`amorcer`, mais 12 Go et environ 20 minutes |
 | `amorcer` | historique depuis Open-Meteo, léger ; l'infrarouge du ciel est alors estimé |
-| `calculer` | cartes horaires ; `--tout` pour repartir de zéro |
+| `calculer` | cartes horaires de chaque modèle ; `--modele icond2` pour un seul, `--tout` pour repartir de zéro |
 | `importer fichier` | ajoute un GRIB |
 | `evaluer` | compare vos observations aux scores V1 et V0 |
-| `resume` | contenu et valeurs extrêmes des données météo |
+| `resume` | contenu et valeurs extrêmes des données météo ; `--modele icond2` ou `dmi` pour un autre modèle |
 | `terrain` | couches de terrain, avec images de contrôle |
 | `vent` | refait les couches de vent après un changement de réglage, avec une image ; sans téléchargement |
 | `sechage` | durées de séchage selon le vent, l'humidité, la quantité d'eau et la température |
@@ -263,8 +299,8 @@ Pour `vent: relief`, `couvert` ou `directions`, lancez d'abord `vent`.
 | `score: marge_rosee` | par temps humide, le score paraît trop bas (baissez) ou trop haut (augmentez) |
 
 Les données sont dans `donnees/`, hors du dépôt. Les cartes d'anciennes prévisions s'effacent seules
-(seule la dernière est gardée, 1,3 Go). Si vous supprimez ce dossier, refaites les étapes 4 et 5.
-**Vos observations y sont aussi**, dans `observations.sqlite` : c'est le seul fichier irremplaçable, sauvegardez-le.
+(seule la dernière est gardée, 1,3 Go par modèle, plus environ 0,5 Go pour accélérer le calcul suivant). Si vous supprimez ce dossier, refaites les étapes 4 et 5.
+**Vos observations et vos lieux y sont aussi**, dans `observations.sqlite` : c'est le seul fichier irremplaçable, sauvegardez-le.
 
 **Zone plus petite, pour des essais rapides :** mettez `emprise: pilote` (5 × 5 km autour de Franchard
 et Apremont), puis lancez `terrain` (1 minute) et `calculer` (moins d'une minute).
@@ -273,9 +309,11 @@ et Apremont), puis lancez `terrain` (1 minute) et `calculer` (moins d'une minute
 
 | Message ou symptôme | Solution |
 |---|---|
-| « Interface non construite » | refaites l'étape 3 de l'installation |
+| « Interface non construite » ou « plus ancienne que le code » | après l'installation ou un `git pull` : `cd web && npm install && npm run build`, puis relancez `servir` |
+| « can't access property … is undefined » en plaçant un point | même cause, page d'une ancienne version : reconstruisez l'interface comme ci-dessus, relancez `servir` et rechargez avec `Ctrl+Maj+R` |
 | « Serveur injoignable » | `servir` est arrêté : relancez-le |
-| « address already in use » | l'application tourne déjà, ou changez `serveur: port` |
+| « le port 8000 est déjà pris » | une application tourne déjà, peut-être dans une ancienne version : arrêtez-la, ou changez `serveur: port` |
+| « Cette page est d'une ancienne version » | rechargez avec `Ctrl+Maj+R` |
 | « hors de la zone calculée » | le point est hors du cadre noir de la carte |
 | « La hauteur des arbres n'est pas publiée ici » | le point est à l'est de la longitude 2,81 : voir « Zone couverte » |
 | « Cartes calculées par une version précédente » | lancez `calculer` |
@@ -315,4 +353,5 @@ et Apremont), puis lancez `terrain` (1 minute) et `calculer` (moins d'une minute
 ## Données et licences
 
 - Prévisions : Météo-France, AROME (Licence Ouverte 2.0) ; historique via Open-Meteo (CC BY 4.0).
+- Modèles comparés : ICON-D2 (Deutscher Wetterdienst) et HARMONIE-AROME (Danmarks Meteorologiske Institut), via Open-Meteo (CC BY 4.0).
 - Relief, forêt et fond de carte : IGN, Géoplateforme (Licence Ouverte 2.0).

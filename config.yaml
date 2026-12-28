@@ -35,6 +35,25 @@ amorcage:
   grille_lon0: -12.0
   grille_pas: 0.025
 
+# Modèles proposés en plus d'AROME, sur la carte et sur la fiche d'un point. Copies d'Open-Meteo,
+# ramenées à la grille ci-dessus. Pour en retirer un, supprimez son bloc.
+comparaison:
+  icond2:                # sans « _ » : ce nom sert dans celui des fichiers
+    nom: ICON-D2         # service météo allemand (DWD), 2,1 km
+    famille: icon
+    dossier: dwd_icon_d2_native
+    dossier_vent: dwd_icon_d2_native_model_level     # vent à 80 et 120 m
+    pas_runs_h: 3
+  dmi:
+    nom: HARMONIE DMI    # service météo danois, 2 km
+    famille: harmonie
+    dossier: dmi_harmonie_arome_europe
+    pas_runs_h: 3
+    projection: +proj=lcc +lat_1=55.5 +lat_2=55.5 +lat_0=55.5 +lon_0=-8 +R=6371229
+    x0: -1527524.682     # m, premier point (sud-ouest) et pas de la grille
+    y0: -1588681.266
+    pas: 2000
+
 terrain:
   crs: 2154              # Lambert-93
   resolution: 25         # m, grille de sortie

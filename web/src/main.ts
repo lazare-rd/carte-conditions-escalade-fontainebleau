@@ -2,12 +2,12 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import "./style.css";
 import * as maplibregl from "maplibre-gl";
 import urlWorker from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { appel, heureLongue, jour, heureSeule, nb, type Couche, type Etat, type N, type Observation, type Point } from "./api";
+import { appel, heureLongue, jour, heureSeule, nb, type Comparaison, type Couche, type Etat, type Lieu, type N, type Observation, type Point } from "./api";
 import { afficher, NOMS, type Choix } from "./panneau";
 
 maplibregl.setWorkerUrl(urlWorker);
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const couche = $<HTMLSelectElement>("couche"), vue = $<HTMLSelectElement>("vue");
+const modele = $<HTMLSelectElement>("modele"), couche = $<HTMLSelectElement>("couche"), vue = $<HTMLSelectElement>("vue");
 const curseur = $<HTMLInputElement>("curseur"), opacite = $<HTMLInputElement>("opacite");
 const panneau = $("panneau"), erreur = $("erreur");
 
@@ -16,6 +16,7 @@ let stylePret = false;
 let choix: Choix | null = null;
 let repere: maplibregl.Marker | null = null;
 let demande = 0;
+let lieux: Lieu[] = [];
 
 const tuiles = (nom: string, format: string) =>
   "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&STYLE=normal&TILEMATRIXSET=PM" +
@@ -27,7 +28,7 @@ const carte = new maplibregl.Map({
     version: 8,
     sources: { plan: {
       type: "raster", tiles: [tuiles("GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2", "image/png")], tileSize: 256, maxzoom: 18,
-      attribution: "Fond, relief et forêt © IGN – Géoplateforme (Licence Ouverte 2.0) | Météo : Météo-France AROME, Open-Meteo (CC BY 4.0)" } },
+      attribution: "Fond, relief et forêt © IGN – Géoplateforme (Licence Ouverte 2.0) | Météo : Météo-France AROME, DWD ICON-D2, DMI HARMONIE, Open-Meteo (CC BY 4.0)" } },
     layers: [{ id: "plan", type: "raster", source: "plan" }],
   },
 });
@@ -43,7 +44,7 @@ function imageVisible(k: number) {
   const dx = (b.getEast() - b.getWest()) * marge, dy = (b.getNorth() - b.getSouth()) * marge;
   const [o, e, s, n] = [b.getWest() - dx, b.getEast() + dx, b.getSouth() - dy, b.getNorth() + dy];
   const f = 1 + 2 * marge, d = Math.min(devicePixelRatio || 1, 2, Math.sqrt(11e6 / (w * h * f * f)));
-  const q = new URLSearchParams({ v: etat.version, ouest: o.toFixed(6), sud: s.toFixed(6), est: e.toFixed(6), nord: n.toFixed(6),
+  const q = new URLSearchParams({ modele: etat.modele, v: etat.version, ouest: o.toFixed(6), sud: s.toFixed(6), est: e.toFixed(6), nord: n.toFixed(6),
     l: String(Math.round(w * f * d)), h: String(Math.round(h * f * d)), densite: d.toFixed(2) });
   return {
     url: `/api/carte/${couche.value}/${vue.value}/${k}.png?${q}`,
@@ -127,7 +128,7 @@ function lire(delai = 80) {
   if (!ou || !etat) return;
   minuterie = window.setTimeout(async () => {
     const c = decrite();
-    const q = new URLSearchParams({ couche: c.id, vue: vue.value, k: curseur.value, lat: String(ou!.lat), lon: String(ou!.lng) });
+    const q = new URLSearchParams({ modele: etat.modele, couche: c.id, vue: vue.value, k: curseur.value, lat: String(ou!.lat), lon: String(ou!.lng) });
     try {
       const r = await appel<{ valeur: N; texte: string; score: N }>(`/api/valeur?${q}`);
       if (moi !== lecture) return;
@@ -152,7 +153,9 @@ function dessinerPanneau() {
       if (i >= 0) { curseur.value = String(i); dessinerCarte(); }
     }
     dessinerPanneau();
-  }, () => { choix = null; demande++; repere?.remove(); repere = null; dessinerPanneau(); }, ouvrirObservation);
+  }, () => { choix = null; demande++; repere?.remove(); repere = null; dessinerPanneau(); }, ouvrirObservation,
+  () => { const p = choix!.point; ouvrirLieu(lieuEn(p.lat, p.lon), `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`); },
+  lieuEn(choix.point.lat, choix.point.lon)?.nom);
 }
 
 function changerHeure() {
@@ -171,12 +174,13 @@ async function placer(lat: number, lon: number) {
   repere.setLngLat([lon, lat]).addTo(carte);
   document.body.classList.add("attente");
   try {
-    const point = await appel<Point>(`/api/point?lat=${lat}&lon=${lon}`);
+    const point = await appel<Point>(`/api/point?modele=${etat.modele}&lat=${lat}&lon=${lon}`);
     if (moi !== demande) return;                       // un autre point a été demandé entre-temps
     const k = Math.max(0, point.heures.indexOf(etat.heures[Number(curseur.value)].slice(0, 19)));
     const f = etat.faces.indexOf(vue.value);
     choix = { point, k, face: f >= 0 ? f : choix?.face ?? 3, version: etat.version };
     dessinerPanneau();
+    void comparer(lat, lon, moi);
   } catch (e) {
     if (moi !== demande) return;
     erreur.textContent = (e as Error).message;
@@ -187,28 +191,65 @@ async function placer(lat: number, lon: number) {
   }
 }
 
-function preparerTemps() {
+/** Les autres modèles arrivent après la fiche, sans la retarder ni l'empêcher de s'ouvrir. */
+async function comparer(lat: number, lon: number, moi: number) {
+  const r = await appel<Comparaison>(`/api/comparaison?modele=${choix!.point.modele.id}&lat=${lat}&lon=${lon}`).catch((e: Error) => e.message);
+  if (moi !== demande || !choix) return;
+  choix.comparaison = r;
+  dessinerPanneau();
+}
+
+/** Garde l'heure affichée si la nouvelle prévision la contient, sinon va à la plus proche ; au départ, maintenant. */
+function preparerTemps(voulue = Date.now()) {
   const n = etat.heures.length;
   curseur.max = String(n - 1);
-  const maintenant = Date.now();
   const proche = etat.heures.reduce((a, h, k) =>
-    Math.abs(Date.parse(h + "Z") - maintenant) < Math.abs(Date.parse(etat.heures[a] + "Z") - maintenant) ? k : a, 0);
+    Math.abs(Date.parse(h + "Z") - voulue) < Math.abs(Date.parse(etat.heures[a] + "Z") - voulue) ? k : a, 0);
   curseur.value = String(proche);
   $("jours").innerHTML = etat.heures.map((h, k) => ({ h, k })).filter(({ h }) => Number.parseInt(heureSeule(h)) === 0)
     .map(({ h, k }) => `<span style="left:${(100 * k) / (n - 1)}%">${jour(h)}</span>`).join("");
   const run = heureLongue(etat.run);
-  $("run").textContent = `Run AROME du ${run} (heure de Paris). ` + (etat.strd_estime_h
+  $("run").textContent = `Run ${etat.modeles.find((m) => m.id === etat.modele)!.nom} du ${run} (heure de Paris). ` + (etat.strd_estime_h
     ? `Infrarouge estimé, et non fourni par le modèle, sur ${etat.strd_estime_h} h de l'historique.` : "Infrarouge fourni par le modèle.");
 }
 
-async function charger() {
-  etat = await appel<Etat>("/api/etat");
-  preparerTemps();
+function preparerModeles() {
+  modele.replaceChildren(...etat.modeles.map((m) => {
+    const o = new Option(m.calcule ? m.nom : `${m.nom} (cartes non calculées)`, m.id);
+    o.disabled = !m.calcule;
+    return o;
+  }));
+  modele.value = etat.modele;
+}
+
+let chargement = 0;
+
+async function charger(id?: string) {
+  const moi = ++chargement;
+  const nouveau = await appel<Etat>("/api/etat" + (id ? `?modele=${id}` : ""));
+  if (moi !== chargement) return;                      // un autre modèle a été choisi entre-temps
+  const heure = etat && id ? Date.parse(etat.heures[Number(curseur.value)] + "Z") : undefined;
+  etat = nouveau;
+  preparerModeles();
+  preparerTemps(heure);
   preparerCouches();
   dessinerLegende();
   dessinerCarte();
 }
 
+modele.addEventListener("change", async () => {
+  erreur.textContent = "";
+  document.body.classList.add("attente");
+  try {
+    await charger(modele.value);
+    if (repere) { const { lat, lng } = repere.getLngLat(); await placer(lat, lng); }
+  } catch (e) {
+    modele.value = etat.modele;                        // la carte affichée n'a pas changé
+    erreur.textContent = (e as Error).message;
+  } finally {
+    document.body.classList.remove("attente");
+  }
+});
 couche.addEventListener("change", () => { preparerVues(); dessinerLegende(); dessinerCarte(); });
 vue.addEventListener("change", () => {
   vueChoisie[surFaces(decrite()) ? "faces" : "directions"] = vue.value;
@@ -263,6 +304,86 @@ $("import").addEventListener("submit", async (e) => {
     info.textContent = (err as Error).message;
   }
 });
+
+// --- Lieux enregistrés ---
+const dialogueLieu = $<HTMLDialogElement>("dialogue-lieu"), formulaireLieu = $<HTMLFormElement>("lieu");
+let marques: maplibregl.Marker[] = [], lieuModifie: Lieu | undefined;
+
+function lieuEn(lat: number, lon: number) {
+  return lieux.find((l) => Math.abs(l.lat - lat) < 6e-6 && Math.abs(l.lon - lon) < 6e-6);
+}
+
+function ouvrirLieu(l: Lieu | undefined, coordonnees: string) {
+  lieuModifie = l;
+  $("titre-lieu").textContent = l ? "Modifier le lieu" : "Ajouter un lieu";
+  $("erreur-lieu").textContent = "";
+  const champ = (n: string) => formulaireLieu.elements.namedItem(n) as HTMLInputElement;
+  champ("nom").value = l?.nom ?? "";
+  champ("coordonnees").value = l ? `${l.lat}, ${l.lon}` : coordonnees;
+  dialogueLieu.showModal();
+}
+
+function allerAuLieu(l: Lieu) {
+  $<HTMLInputElement>("coord").value = `${l.lat}, ${l.lon}`;
+  carte.easeTo({ center: [l.lon, l.lat] });
+  void placer(l.lat, l.lon);
+}
+
+async function listerLieux() {
+  lieux = await appel<Lieu[]>("/api/lieux");
+  $("nb-lieux").textContent = String(lieux.length);
+  const bouton = (texte: string, nom: string, action: () => void) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = texte;
+    if (nom) { b.title = nom; b.setAttribute("aria-label", nom); }
+    b.addEventListener("click", action);
+    return b;
+  };
+  $("liste-lieux").replaceChildren(...lieux.map((l) => {
+    const li = document.createElement("li");
+    li.append(bouton(l.nom, "", () => allerAuLieu(l)),
+      bouton("✎", `Modifier ${l.nom}`, () => ouvrirLieu(l, "")),
+      bouton("✕", `Supprimer ${l.nom}`, async () => {
+        if (!confirm(`Supprimer « ${l.nom} » ?`)) return;
+        try {
+          await appel(`/api/lieux/${l.id}`, { method: "DELETE" });
+          await listerLieux();
+        } catch (e) { erreur.textContent = (e as Error).message; }
+      }));
+    return li;
+  }));
+  marques.forEach((m) => m.remove());
+  marques = lieux.map((l) => {
+    const b = bouton("", `Ouvrir ${l.nom}`, () => allerAuLieu(l)), nom = document.createElement("span");
+    b.className = "lieu";
+    nom.textContent = l.nom;
+    b.append(document.createElement("i"), nom);
+    b.addEventListener("click", (e) => e.stopPropagation());      // sinon la carte place aussi un point sous le nom
+    // Le centre du rond, à gauche du nom, est sur le lieu.
+    return new maplibregl.Marker({ element: b, anchor: "left", offset: [-6.5, 0] }).setLngLat([l.lon, l.lat]).addTo(carte);
+  });
+  dessinerPanneau();                                   // le titre de la fiche suit le nom du lieu
+}
+
+$("ajouter-lieu").addEventListener("click", () => ouvrirLieu(undefined, $<HTMLInputElement>("coord").value));
+$("annuler-lieu").addEventListener("click", () => dialogueLieu.close());
+formulaireLieu.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    const r = await appel<{ lat: number; lon: number }>(lieuModifie ? `/api/lieux/${lieuModifie.id}` : "/api/lieux", {
+      method: lieuModifie ? "PUT" : "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.fromEntries(new FormData(formulaireLieu))) });
+    dialogueLieu.close();
+    $<HTMLDetailsElement>("mes-lieux").open = true;
+    await listerLieux();
+    const l = lieuEn(r.lat, r.lon), p = choix?.point;
+    if (l && !(p && lieuEn(p.lat, p.lon) === l)) allerAuLieu(l);
+  } catch (err) {
+    $("erreur-lieu").textContent = (err as Error).message;
+  }
+});
+listerLieux().catch(() => {});                         // un serveur arrêté est déjà signalé par charger()
 
 // --- Observations de terrain ---
 const dialogue = $<HTMLDialogElement>("dialogue"), formulaire = $<HTMLFormElement>("observation");

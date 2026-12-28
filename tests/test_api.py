@@ -175,3 +175,60 @@ def test_secteurs_d_horizon():
     assert donnees.champ_terrain(c, "relief_horizon", "dir_2") > 0
     assert donnees.champ_terrain(c, "relief_horizon", "dir_6") == 0
     assert donnees.champ_terrain(c, "arbres_amont", "dir_3") == pytest.approx(30)
+
+
+def test_interface_perimee_refusee(tmp_path):
+    import os
+    web, source = tmp_path / "web" / "dist", tmp_path / "web" / "src" / "main.ts"
+    with pytest.raises(ValueError, match="non construite"):
+        api.verifier_interface(web)
+    for f in (web / "index.html", source):
+        f.parent.mkdir(parents=True)
+        f.write_text("")
+    os.utime(source, (1000, 1000))
+    api.verifier_interface(web)
+    os.utime(web / "index.html", (500, 500))
+    with pytest.raises(ValueError, match="plus ancienne"):
+        api.verifier_interface(web)
+
+
+def test_page_jamais_gardee_en_cache(cfg, monkeypatch, tmp_path):
+    (tmp_path / "index.html").write_text("<p>page</p>")
+    monkeypatch.setattr(api, "WEB", tmp_path)
+    assert TestClient(api.creer(cfg)).get("/").headers["cache-control"] == "no-cache"
+
+
+def test_page_d_une_autre_version(cfg, monkeypatch, tmp_path):
+    (tmp_path / "index.html").write_text('<script type="module" src="/assets/index-Neuf.js"></script>')
+    monkeypatch.setattr(api, "WEB", tmp_path)
+    cl, fetch = TestClient(api.creer(cfg)), {"sec-fetch-dest": "empty"}
+    lire = lambda **e: cl.get("/api/observations", headers=e)
+    for vieux in ({}, {"x-page": "index-Vieux.js"}):
+        r = lire(**fetch, **vieux)
+        assert r.status_code == 409 and "ancienne version" in r.json()["detail"]
+    for bon in ({**fetch, "x-page": "index-Neuf.js"}, {**fetch, "x-page": "dev"}, {}):
+        assert lire(**bon).status_code == 200
+    # MapLibre demande les images par fetch, sans l'en-tête : elles ne doivent pas être refusées.
+    assert cl.get("/api/carte/score_v1/sud/0.png", params=CADRE, headers=fetch).status_code != 409
+
+
+def test_lieux(client, monde):  # noqa: F811
+    lat, lon = grille.points(monde[0], 2154)
+    ici, la = f"{lat[40]:.6f}, {lon[40]:.6f}", f"{lat[50]:.6f}, {lon[50]:.6f}"
+    poster = lambda nom, c: client.post("/api/lieux", json={"nom": nom, "coordonnees": c})
+    a = poster("  Bas   Cuvier ", ici).json()["id"]
+    assert poster("éléphant", la).status_code == 200
+    # Relu par une application relancée : l'enregistrement est durable.
+    l = TestClient(api.creer(client.cfg)).get("/api/lieux").json()
+    assert [x["nom"] for x in l] == ["Bas Cuvier", "éléphant"]
+    assert (l[0]["lat"], l[0]["lon"]) == pytest.approx((lat[40], lon[40]), abs=1e-6)
+    for nom, c, message in (("bas cuvier", la, "déjà"), (" ", la, "nom"), ("x" * 61, la, "long"),
+                            ("A", "43.6, 1.44", "hors de la zone"), ("A", "ici", "Formats")):
+        r = poster(nom, c)
+        assert r.status_code == 422 and message in r.json()["detail"]
+    assert client.put(f"/api/lieux/{a}", json={"nom": "bas cuvier", "coordonnees": la}).status_code == 200
+    assert client.put(f"/api/lieux/{a}", json={"nom": "Éléphant".lower(), "coordonnees": la}).status_code == 422
+    assert client.put("/api/lieux/999", json={"nom": "Z", "coordonnees": la}).status_code == 404
+    assert client.delete(f"/api/lieux/{a}").status_code == 200 and client.delete(f"/api/lieux/{a}").status_code == 404
+    assert [x["nom"] for x in client.get("/api/lieux").json()] == ["éléphant"]
+    assert client.get("/api/observations").json() == []

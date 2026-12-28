@@ -26,6 +26,17 @@ VENT100_ABSENT = ("Vent AROME à 100 m absent : le vent local ne peut pas être 
                   "`python -m bleau.cli telecharger` (Open-Meteo le publie parfois un peu après le reste)")
 # À échéance égale, le GRIB d'origine passe avant la copie Open-Meteo.
 PRIORITE = {"meteofrance": 0, "import": 1, "openmeteo": 2}
+AROME = "arome0025"                              # modèle par défaut ; les autres : `comparaison` dans config.yaml
+
+
+def modeles(cfg) -> dict[str, str]:
+    """{identifiant: nom affiché} de tous les modèles, AROME en premier."""
+    return {AROME: "AROME", **{i: m["nom"] for i, m in cfg["comparaison"].items()}}
+
+
+def verifier_modele(cfg, modele):
+    if modele not in modeles(cfg):
+        raise ValueError(f"Modèle inconnu : {modele}. Choix : {', '.join(modeles(cfg))}")
 
 
 def construire_run(run, champs: dict, alt: xr.DataArray, source: str) -> xr.Dataset:
@@ -86,8 +97,8 @@ def dossier_runs(cfg) -> Path:
     return d
 
 
-def chemin_run(cfg, run, source) -> Path:
-    return dossier_runs(cfg) / f"arome0025_{pd.Timestamp(run):%Y%m%dT%H}_{source}.nc"
+def chemin_run(cfg, run, source, modele=AROME) -> Path:
+    return dossier_runs(cfg) / f"{modele}_{pd.Timestamp(run):%Y%m%dT%H}_{source}.nc"
 
 
 def ecrire(ds: xr.Dataset, chemin: Path) -> Path:
@@ -108,22 +119,22 @@ def lire(chemin: Path) -> xr.Dataset:
     return ds
 
 
-def lister(cfg) -> list[Path]:
-    """Runs du plus ancien au plus récent ; à run égal, la meilleure source en dernier."""
+def lister(cfg, modele=AROME) -> list[Path]:
+    """Runs d'un modèle, du plus ancien au plus récent ; à run égal, la meilleure source en dernier."""
     def cle(p):
         _, run, source = p.stem.split("_")
         return run, -PRIORITE.get(source, 9)
-    return sorted(dossier_runs(cfg).glob("arome0025_*.nc"), key=cle)
+    return sorted(dossier_runs(cfg).glob(f"{modele}_*.nc"), key=cle)
 
 
-def serie(cfg, debut=None, fin=None) -> xr.Dataset:
+def serie(cfg, debut=None, fin=None, modele=AROME) -> xr.Dataset:
     """Série horaire : pour chaque heure et chaque variable, échéance la plus courte.
 
     Le choix se fait variable par variable, car pluie et rayonnement n'existent pas
     à l'échéance 0 : on prend alors le run précédent. Les heures sans donnée restent
     NaN et sont listées dans l'attribut `heures_manquantes` ; rien n'est interpolé.
     """
-    runs = [lire(p) for p in lister(cfg)]
+    runs = [lire(p) for p in lister(cfg, modele)]
     if not runs:
         raise ValueError("Aucun run archivé : lancez d'abord `amorcer` ou `telecharger`")
     ref = runs[-1]

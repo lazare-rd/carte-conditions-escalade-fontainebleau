@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import logging
+import socket
 import sys
 import threading
 
@@ -23,6 +24,12 @@ def _verrou(cfg, nom="telechargement"):
     except BlockingIOError:
         sys.exit(f"Déjà en cours : {nom}")
     return f
+
+
+def _autres_modeles(cfg, jours):
+    from .meteo.modeles import completer
+    for modele, n in completer(cfg, jours).items():
+        print(f"{cfg['comparaison'][modele]['nom']} : {n if isinstance(n, str) else f'{n} run(s) ajoutés'}")
 
 
 def _tableau(ds, titre):
@@ -51,12 +58,14 @@ def main(argv=None):
     i.add_argument("fichier")
     r = s.add_parser("resume", help="variables, unités, min/max d'un run ou de l'historique")
     r.add_argument("--run", help="fichier .nc ; par défaut le dernier run archivé")
+    r.add_argument("--modele", default=archive.AROME, help="arome0025 (défaut), icond2 ou dmi")
     g = s.add_parser("terrain", help="calcule les couches de terrain (une seule fois)")
     g.add_argument("--zone", choices=("pilote", "complete"), help="par défaut : `emprise` de config.yaml")
     g.add_argument("--estimer", action="store_true", help="affiche seulement le volume à télécharger")
     g.add_argument("--confirmer", action="store_true", help="obligatoire pour la zone complète")
-    k = s.add_parser("calculer", help="cartes horaires du dernier run archivé")
+    k = s.add_parser("calculer", help="cartes horaires du dernier run archivé de chaque modèle")
     k.add_argument("--zone", choices=("pilote", "complete"), help="par défaut : `emprise` de config.yaml")
+    k.add_argument("--modele", help="un seul modèle : arome0025, icond2 ou dmi ; par défaut, tous")
     k.add_argument("--tout", action="store_true", help="ignore les états sauvegardés")
     s.add_parser("servir", help="lance l'application sur http://127.0.0.1")
     s.add_parser("evaluer", help="compare les scores V0 et V1 aux observations de terrain")
@@ -73,6 +82,7 @@ def main(argv=None):
             with _verrou(cfg):
                 faits = telecharger_recents(cfg, jours=a.jours)
                 n = completer_vent100(cfg, a.jours)
+                _autres_modeles(cfg, a.jours)
             print(f"{len(faits)} run(s) récents dans l'archive, vent à 100 m ajouté à {n} run(s)")
             return 0 if faits else 1
         if a.cmd == "amorcer":
@@ -80,6 +90,7 @@ def main(argv=None):
             with _verrou(cfg):
                 print(amorcer(cfg, a.jours))
                 print(f"Vent à 100 m ajouté à {completer_vent100(cfg, a.jours)} run(s)")
+                _autres_modeles(cfg, a.jours)
         elif a.cmd == "importer":
             from .meteo.grib import importer
             runs = archive.lister(cfg)
@@ -97,16 +108,31 @@ def main(argv=None):
                 print(*images(cfg, zone), sep="\n")
         elif a.cmd == "calculer":
             from . import grille
+            if a.modele:
+                archive.verifier_modele(cfg, a.modele)
+            code = 0
             with _verrou(cfg, "calcul"):
-                m = grille.calculer(cfg, zone, not a.tout)
-            print(f"Run {m['run']}Z : {len(m['heures'])} cartes horaires en {m['duree_s']} s "
-                  f"(reprise : {m['repris_de'] or 'non'})")
+                for modele, nom in archive.modeles(cfg).items():
+                    if a.modele not in (None, modele):
+                        continue
+                    try:
+                        m = grille.calculer(cfg, zone, not a.tout, modele)
+                    except (ValueError, OSError) as e:       # un modèle en panne n'empêche pas les autres
+                        print(f"Erreur, {nom} : {e}", file=sys.stderr)
+                        code = 2
+                        continue
+                    print(f"{nom}, run {m['run']}Z : {len(m['heures'])} cartes horaires en {m['duree_s']} s "
+                          f"(reprise : {m['repris_de'] or 'non'})", flush=True)
+            return code
         elif a.cmd == "servir":
             import uvicorn
 
-            from .api import WEB, creer
-            if not WEB.exists():
-                raise ValueError("Interface non construite : cd web && npm install && npm run build")
+            from .api import creer, verifier_interface
+            verifier_interface()
+            with socket.socket() as c:
+                if c.connect_ex(("127.0.0.1", cfg["serveur"]["port"])) == 0:
+                    raise ValueError(f"le port {cfg['serveur']['port']} est déjà pris, sans doute par une ancienne application "
+                                     "restée ouverte : arrêtez-la (Ctrl+C dans son terminal), ou changez `serveur: port`")
             print(f"Application : http://127.0.0.1:{cfg['serveur']['port']}")
             app = creer(cfg, zone)
 
@@ -141,13 +167,14 @@ def main(argv=None):
                 print(f"{nom:<5}{v:<9g}{e:<18}" + "".join(f"{x:>7.1f}" for x in d))
             print(f)
         elif a.cmd == "resume":
-            runs = archive.lister(cfg)
+            archive.verifier_modele(cfg, a.modele)
+            runs = archive.lister(cfg, a.modele)
             if not a.run and not runs:
                 raise ValueError("Aucun run archivé")
             ds = archive.lire(a.run or runs[-1])
             _tableau(ds, f"Run {ds.attrs['run']}Z — source {ds.attrs['source']}, "
                          f"infrarouge : {ds.attrs['strd_origine']}, {len(ds.heure)} échéances")
-            h = archive.serie(cfg)
+            h = archive.serie(cfg, modele=a.modele)
             _tableau(h, f"\nHistorique {h.heure.values[0]!s:.16} → {h.heure.values[-1]!s:.16} UTC "
                         f"({len(h.heure)} h, {len(runs)} runs)")
             m = h.attrs["heures_manquantes"]

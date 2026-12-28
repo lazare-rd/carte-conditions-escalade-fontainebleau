@@ -73,6 +73,8 @@ th, td { padding: 4px 6px; border-bottom: 1px solid var(--trait); vertical-align
 .faces .active { background: #e8f1fc; }
 .faces .active button { border-color: var(--accent); font-weight: 600; }
 .vent td:last-child { text-align: right; white-space: nowrap; }
+.modeles td:not(:first-child) { white-space: nowrap; }
+.modeles td[colspan] { white-space: normal; color: var(--gris); }
 .total td { font-weight: 600; }
 .total small { font-weight: 400; }
 .pourquoi { margin-top: 10px; }
@@ -107,10 +109,16 @@ textarea, input[type="datetime-local"] { font: inherit; color: var(--encre); bor
 fieldset { border: 0; margin: 0; padding: 0; display: flex; gap: 16px; }
 legend { color: var(--gris); font-size: 13px; padding: 0; margin-bottom: 3px; }
 fieldset label { color: var(--encre); font-size: 14px; }
-#liste-obs { list-style: none; margin: 6px 0 0; padding: 0; max-height: 200px; overflow: auto; }
-#liste-obs li { display: flex; gap: 4px; }
-#liste-obs button { border: 0; padding: 4px; font-size: 13px; overflow-wrap: anywhere; }
-#liste-obs button:first-child { flex: 1; text-align: left; }
+.liste { list-style: none; margin: 6px 0 0; padding: 0; max-height: 200px; overflow: auto; }
+.liste li { display: flex; gap: 4px; }
+.liste button { border: 0; padding: 4px; font-size: 13px; overflow-wrap: anywhere; }
+.liste button:first-child { flex: 1; text-align: left; }
+#ajouter-lieu { margin-top: 6px; }
+.lieu { display: flex; align-items: center; gap: 4px; min-height: 0; padding: 0; border: 0; background: none; font-size: 12px; font-weight: 600;
+  text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff; }
+.lieu:hover { background: none; }
+.lieu i { width: 13px; height: 13px; border-radius: 50%; background: var(--accent); border: 2px solid #fff; box-shadow: 0 0 3px #0008; flex: none; }
+.lieu span { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (max-width: 1000px) {
   body { overflow: auto; height: auto; }

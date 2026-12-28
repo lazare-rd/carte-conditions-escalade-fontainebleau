@@ -10,6 +10,7 @@ export interface Couche {
 }
 
 export interface Etat {
+  modele: string; modeles: { id: string; nom: string; calcule: boolean }[];
   run: string; heures: string[]; faces: string[]; coins: [number, number][]; version: string;
   strd_estime_h: number; debut_simulation: string;
   couches: Couche[];
@@ -17,6 +18,7 @@ export interface Etat {
 }
 
 export interface Point {
+  modele: { id: string; nom: string };
   lat: number; lon: number; faces: string[]; heures: string[]; par_face: ParFace;
   fin_pluie: (string | null)[][]; incertain: boolean[][]; verglas: boolean[][];
   meteo: Record<"t_arome" | "hr_arome" | "f_foret" | "t" | "hr" | "rosee" | "pluie" | "pluie_sol" | "ssrd" | "strd", N[]>;
@@ -27,15 +29,27 @@ export interface Point {
   terrain: { altitude: number; svf: number; couvert_local: number; type: string };
 }
 
+/** affiche : c'est le modèle de la carte, dont les valeurs sont dans Point. motif : pourquoi un modèle ne peut pas être comparé. */
+export interface AutreModele {
+  id: string; nom: string; affiche: boolean; motif: string | null;
+  run?: string; couvert?: boolean[]; score?: N[][]; sechage?: N[][]; pluie_cumul?: N[][]; pluie?: N[];
+}
+export interface Comparaison { heures: string[]; modeles: AutreModele[] }
+
+export interface Lieu { id: number; nom: string; lat: number; lon: number }
+
 export interface Observation {
   id: number; heure: string; lat: number; lon: number; face: string; etat: string; vent: string;
   adherence: N; note: string;
 }
 
+// Nom du script construit : le serveur refuse une page d'une autre version que la sienne.
+const PAGE = import.meta.env.DEV ? "dev" : import.meta.url.split("/").pop()!;
+
 export async function appel<T>(url: string, options?: RequestInit): Promise<T> {
   let r: Response;
   try {
-    r = await fetch(url, options);
+    r = await fetch(url, { ...options, headers: { ...options?.headers, "X-Page": PAGE } });
   } catch {
     throw new Error("Serveur injoignable : relancez `python -m bleau.cli servir`.");
   }

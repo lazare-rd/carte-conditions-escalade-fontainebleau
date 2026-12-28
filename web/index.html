@@ -12,6 +12,9 @@
   <section id="reglages" aria-label="Réglages de la carte">
     <h1>Conditions à Fontainebleau</h1>
     <div class="choix">
+      <label>Modèle météo
+        <select id="modele"></select>
+      </label>
       <label>Couche
         <select id="couche"></select>
       </label>
@@ -27,6 +30,11 @@
       </div>
       <p id="erreur" class="erreur" role="alert"></p>
     </form>
+    <details id="mes-lieux" open>
+      <summary>Mes lieux (<span id="nb-lieux">0</span>)</summary>
+      <ul id="liste-lieux" class="liste"></ul>
+      <button id="ajouter-lieu" type="button">+ Ajouter un lieu</button>
+    </details>
     <div id="legende"></div>
     <p id="lecture" aria-live="off">Passez le curseur sur la carte pour lire les valeurs.</p>
     <label class="opacite">Opacité de la carte
@@ -36,7 +44,7 @@
       vérification sur place : dans le doute, ne grimpez pas.</p>
     <details id="mes-observations">
       <summary>Mes observations (<span id="nb-obs">0</span>)</summary>
-      <ul id="liste-obs"></ul>
+      <ul id="liste-obs" class="liste"></ul>
     </details>
     <details>
       <summary>Données météo</summary>
@@ -92,6 +100,15 @@
       <label>Note<textarea name="note" rows="2" maxlength="1000"></textarea></label>
       <p id="erreur-obs" class="erreur" role="alert"></p>
       <div class="ligne"><button type="button" id="annuler-obs">Annuler</button><button>Enregistrer</button></div>
+    </form>
+  </dialog>
+  <dialog id="dialogue-lieu" aria-labelledby="titre-lieu">
+    <form id="lieu">
+      <h2 id="titre-lieu">Ajouter un lieu</h2>
+      <label>Nom<input name="nom" type="text" maxlength="60" required autocomplete="off" placeholder="Bas Cuvier"></label>
+      <label>Coordonnées GPS<input name="coordonnees" type="text" required autocomplete="off" placeholder="48.4461, 2.6372"></label>
+      <p id="erreur-lieu" class="erreur" role="alert"></p>
+      <div class="ligne"><button type="button" id="annuler-lieu">Annuler</button><button>Enregistrer</button></div>
     </form>
   </dialog>
   <script type="module" src="/src/main.ts"></script>
