@@ -49,6 +49,17 @@
       <p id="etat-recherche" role="status"></p>
       <ul id="resultats" class="liste"></ul>
     </details>
+    <details id="stations" hidden>
+      <summary>Stations de pluie (<span id="nb-stations"></span>)</summary>
+      <label class="case"><input id="voir-stations" type="checkbox" checked> Afficher les stations sur la carte</label>
+      <p class="aide" id="aide-stations"></p>
+      <ul id="liste-stations" class="liste"></ul>
+      <button id="cadrer-stations" type="button">Voir toutes les stations</button>
+    </details>
+    <div id="perimees" role="status" hidden>
+      <p id="texte-perimees"></p>
+      <button id="recalculer" type="button">Recalculer les cartes</button>
+    </div>
     <div id="legende"></div>
     <p id="lecture" aria-live="off">Passez le curseur sur la carte pour lire les valeurs.</p>
     <label class="opacite">Opacité de la carte

@@ -27,6 +27,7 @@ def monde(cfg, monkeypatch):
     c["svf"] = terrain.ciel_visible(c["horizon"])
     s = _serie(96, pluie_h=(3, 4, 30, 55), hr=85.0)
     s["strd_estime"] = ("heure", np.zeros(96, bool))
+    s["pluie_source"] = ("heure", np.zeros(96, "int8"))
     monkeypatch.setattr(terrain, "charger", lambda *_: c)
     monkeypatch.setattr(archive, "lister", lambda *_, **k: [Path(__file__)])
     monkeypatch.setattr(archive, "lire", lambda _: type("R", (), {"alt": None, "attrs": {"run": "2026-02-12T06:00"}}))

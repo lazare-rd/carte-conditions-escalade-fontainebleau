@@ -88,6 +88,12 @@ def _simuler(cfg, serie, couches, lat, lon, heure):
     return simulation.simuler_point(cfg, s, couches, lat, lon).isel(heure=-1)
 
 
+def _pire(d, face):
+    """(la face, la même au départ le plus pessimiste)."""
+    f = d.sel(face=face)
+    return f, f.isel(depart=int(np.argmin(f.score.values)))
+
+
 def comparer(cfg, zone="pilote") -> pd.DataFrame:
     """Une ligne par observation, avec ce que le modèle ACTUEL donne au même endroit.
 
@@ -98,24 +104,30 @@ def comparer(cfg, zone="pilote") -> pd.DataFrame:
     if not obs:
         return pd.DataFrame(columns=[*COLONNES, "motif"])
     serie, couches = archive.serie(cfg), terrain.charger(cfg, zone)
+    prevue = archive.serie(cfg, mesures=False)         # la même, avec la seule pluie prévue
     film0 = cfg["score"]["film_mm"]
     faits, lignes = {}, []
     for o in obs:
         cle = o["lat"], o["lon"], pd.Timestamp(o["heure"]).round("h")
         if cle not in faits:
             try:
-                faits[cle] = _simuler(cfg, serie, couches, *cle)
+                d = _simuler(cfg, serie, couches, *cle)
+                h = cle[2]
+                mesuree = bool(serie.pluie_source.sel(heure=slice(h - pd.Timedelta(hours=HISTORIQUE_H), h)).any())
+                faits[cle] = d, _simuler(cfg, prevue, couches, *cle) if mesuree else None
             except ValueError as e:
                 faits[cle] = str(e)
         d = faits[cle]
         if isinstance(d, str):
             lignes.append({**o, "motif": d})
             continue
-        f = d.sel(face=o["face"])
-        p = f.isel(depart=int(np.argmin(f.score.values)))
+        d, sans = d
+        f, p = _pire(d, o["face"])
+        q = p if sans is None else _pire(sans, o["face"])[1]
         lignes.append({
             **o, "motif": "", "score_v1": float(p.score), "score_v0": float(d.score_v0),
             "sec_v1": float(p.sec_film * p.sec_cond),
+            "mesuree": sans is not None, "sec_prevue": float(q.sec_film * q.sec_cond),
             "sec_v0": float(np.clip(1 - d.film_v0 / film0, 0, 1)),
             **{n: float(p[n]) for n in ("sec_film", "sec_cond", "Ts", "W")},
             "vent_modele": float(f.u_loc_face), "vent_arome": float(d.vitesse), "f_foret": float(d.f_foret)})
@@ -143,6 +155,10 @@ def bilan(df: pd.DataFrame) -> dict:
     b["part_sec"] = float(sec.mean())
     b["brier"] = {v: float(((df[f"sec_{v}"] - sec) ** 2).mean()) for v in ("v1", "v0")}
     b["brier"]["constante"] = float(((sec.mean() - sec) ** 2).mean())
+    m = df.get("mesuree", pd.Series(False, df.index)).astype(bool)
+    if m.any():                                        # l'effet de la pluie mesurée, là où il y en a
+        b["mesure"] = {"n": int(m.sum()), **{n: float(((df[c] - sec)[m] ** 2).mean())
+                                             for n, c in (("avec", "sec_v1"), ("sans", "sec_prevue"))}}
     a = df[df.adherence.notna()]
     b["n_adherence"] = len(a)
     b["rang"] = {v: _rang(a[f"score_{v}"], a.adherence) for v in ("v1", "v0")}
@@ -170,6 +186,8 @@ def texte(b: dict) -> str:
     l += [f"  sur {b['jours']} jour(s) différent(s), {round(100 * b['part_sec'])} % notées « sec »", "",
           "Sec ou non sec (score de Brier : 0 parfait, plus bas = mieux)",
           f"  V1 {x(b['brier']['v1'])}   V0 {x(b['brier']['v0'])}   sans modèle {x(b['brier']['constante'])}",
+          *([f"  V1 avec la pluie mesurée {x(b['mesure']['avec'])}, avec la seule pluie prévue {x(b['mesure']['sans'])}"
+             f"   ({b['mesure']['n']} note(s))"] if "mesure" in b else []),
           f"Adhérence (corrélation de rang : 1 parfait, 0 aucun lien), {b['n_adherence']} note(s)",
           f"  V1 {x(b['rang']['v1'])}   V0 {x(b['rang']['v0'])}", "",
           f"V1 trop optimiste : {b['optimiste']}   trop pessimiste : {b['pessimiste']}"]

@@ -16,6 +16,7 @@ import pandas as pd
 import xarray as xr
 
 from ..physique import es_kpa, strd_brutsaert
+from . import mesures as _mesures
 
 UNITES = {"t2m": "°C", "hr": "%", "u10": "m/s", "v10": "m/s", "pluie": "mm",
           "ssrd": "W/m²", "strd": "W/m²", "alt": "m", "u100": "m/s", "v100": "m/s"}
@@ -127,12 +128,13 @@ def lister(cfg, modele=AROME) -> list[Path]:
     return sorted(dossier_runs(cfg).glob(f"{modele}_*.nc"), key=cle)
 
 
-def serie(cfg, debut=None, fin=None, modele=AROME) -> xr.Dataset:
+def serie(cfg, debut=None, fin=None, modele=AROME, mesures=True) -> xr.Dataset:
     """Série horaire : pour chaque heure et chaque variable, échéance la plus courte.
 
     Le choix se fait variable par variable, car pluie et rayonnement n'existent pas
     à l'échéance 0 : on prend alors le run précédent. Les heures sans donnée restent
     NaN et sont listées dans l'attribut `heures_manquantes` ; rien n'est interpolé.
+    mesures : la pluie déjà mesurée remplace la pluie prévue, voir mesures.corriger.
     """
     runs = [lire(p) for p in lister(cfg, modele)]
     if not runs:
@@ -180,4 +182,4 @@ def serie(cfg, debut=None, fin=None, modele=AROME) -> xr.Dataset:
     ds.attrs["heures_manquantes"] = [t.isoformat() for t in trous]
     for n, u in UNITES.items():
         ds[n].attrs["units"] = u
-    return ds
+    return _mesures.corriger(cfg, ds) if mesures else ds

@@ -232,3 +232,38 @@ def test_lieux(client, monde):  # noqa: F811
     assert client.delete(f"/api/lieux/{a}").status_code == 200 and client.delete(f"/api/lieux/{a}").status_code == 404
     assert [x["nom"] for x in client.get("/api/lieux").json()] == ["éléphant"]
     assert client.get("/api/observations").json() == []
+
+
+def test_stations(client, cfg, monkeypatch):
+    from bleau.meteo import mesures
+    assert client.get("/api/stations").json()["stations"] == []
+    (mesures.dossier(cfg) / "stations.csv").write_text(
+        "station,nom,lat,lon,heure,pluie\n" + "".join(f"{s},,{la},{lo},2026-02-12T0{h}:00:00,1.0\n" for h in range(3)
+                                                     for s, la, lo in (("77186002", 48.406, 2.678), ("91405002", 48.382, 2.432))))
+    v = client.get("/api/etat").json()
+    assert v["stations_a_jour"]
+    r = client.put("/api/stations/77186002", json={"active": False}).json()
+    assert [s["active"] for s in r["stations"]] == [False, True] and r["minimum"] == 3
+    e = client.get("/api/etat").json()
+    assert not e["stations_a_jour"] and e["version"] != v["version"]
+    assert client.put("/api/stations/00000000", json={"active": False}).status_code == 404
+    client.put("/api/stations/77186002", json={"active": True})
+    assert client.get("/api/etat").json()["stations_a_jour"]
+
+
+def test_recalcul_un_seul_a_la_fois(client, monkeypatch):
+    lances = []
+
+    class Processus:
+        returncode = None
+
+        def __init__(self, commande, **_):
+            lances.append(commande[-1])
+
+        def poll(self):
+            return self.returncode
+    monkeypatch.setattr(api.subprocess, "Popen", Processus)
+    assert client.post("/api/calcul", params={"modele": "icond2"}).status_code == 202
+    assert client.get("/api/etat").json()["calcul"]["en_cours"]
+    assert client.post("/api/calcul").status_code == 409 and lances == ["icond2"]
+    assert client.post("/api/calcul", params={"modele": "gfs"}).status_code == 422

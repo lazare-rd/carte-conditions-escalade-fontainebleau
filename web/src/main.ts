@@ -5,6 +5,7 @@ import urlWorker from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { appel, heureLongue, jour, heureSeule, nb, type Bloc, type Comparaison, type Couche, type Etat, type Lieu, type N, type Observation, type Point } from "./api";
 import { afficher, afficherBloc, NOMS, type Choix, type EnTete } from "./panneau";
 import { blocSous, decrireBloc, installer, ouvrirSecteurSous } from "./blocs";
+import { installerStations } from "./stations";
 
 maplibregl.setWorkerUrl(urlWorker);
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -267,6 +268,7 @@ async function charger(id?: string) {
   preparerCouches();
   dessinerLegende();
   dessinerCarte();
+  dessinerPerimees();
 }
 
 modele.addEventListener("change", async () => {
@@ -321,6 +323,50 @@ function ouvrirBloc(b: Bloc) {
   void placer(b.lat, b.lon, b);
 }
 
+async function finDuCalcul() {
+  for (;;) {
+    await new Promise((ok) => setTimeout(ok, 2000));
+    const s = await appel<Etat>("/api/etat");
+    if (s.calcul.erreur) throw new Error(`Calcul interrompu : ${s.calcul.erreur}`);
+    if (!s.calcul.en_cours) return;
+  }
+}
+
+/** Relit cartes et fiche ouverte, sans changer de modèle ni d'heure. */
+async function actualiser() {
+  await charger(etat.modele);
+  if (repere) { const { lat, lng } = repere.getLngLat(); await placer(lat, lng, bloc); }
+}
+
+// --- Stations de pluie : un autre choix change la fiche tout de suite, les cartes après un calcul ---
+let recalcul = false;
+
+function dessinerPerimees(message = "") {
+  const boite = $("perimees");
+  boite.hidden = !recalcul && !message && etat.stations_a_jour;
+  boite.classList.toggle("echec", !!message);
+  $("recalculer").hidden = recalcul;
+  $("texte-perimees").textContent = message || (recalcul
+    ? "Calcul des cartes en cours. Vous pouvez continuer à utiliser la carte."
+    : `Cartes ${etat.modeles.find((m) => m.id === etat.modele)!.nom} calculées avec un autre choix de stations. `
+      + "La fiche d'un point suit déjà le nouveau. Le calcul prend environ 10 minutes pour toute la forêt.");
+}
+
+$("recalculer").addEventListener("click", async () => {
+  recalcul = true;
+  dessinerPerimees();
+  let echec = "";
+  try {
+    await appel(`/api/calcul?modele=${etat.modele}`, { method: "POST" });
+    await finDuCalcul();
+    await actualiser();
+  } catch (e) {
+    echec = (e as Error).message;
+  }
+  recalcul = false;
+  dessinerPerimees(echec);
+});
+
 $("import").addEventListener("submit", async (e) => {
   e.preventDefault();
   const info = $("etat-import"), corps = new FormData();
@@ -330,12 +376,7 @@ $("import").addEventListener("submit", async (e) => {
   try {
     const r = await appel<{ run: string; echeances: number }>("/api/meteo/import", { method: "POST", body: corps });
     info.textContent = `Run du ${heureLongue(r.run)} importé (${r.echeances} échéances). Calcul des cartes…`;
-    for (;;) {
-      await new Promise((ok) => setTimeout(ok, 2000));
-      const s = await appel<Etat>("/api/etat");
-      if (s.calcul.erreur) throw new Error(`Calcul interrompu : ${s.calcul.erreur}`);
-      if (!s.calcul.en_cours) break;
-    }
+    await finDuCalcul();
     await charger();
     if (choix) await placer(choix.point.lat, choix.point.lon, bloc);
     info.textContent = "Cartes à jour.";
@@ -490,6 +531,7 @@ addEventListener("resize", () => { if (innerWidth !== largeur) { largeur = inner
 carte.once("style.load", () => {
   stylePret = true;
   dessinerCarte();
+  installerStations(carte, async () => { if (etat) await actualiser(); }).catch(() => {});      // serveur arrêté : déjà signalé
   installer(carte, ouvrirBloc).catch((e) => { erreur.textContent = `Blocs indisponibles : ${(e as Error).message}`; });
 });
 charger().then(() => { if (bloc && !choix) void placer(bloc.lat, bloc.lon, bloc); })
